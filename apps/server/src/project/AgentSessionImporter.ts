@@ -84,6 +84,15 @@ class AgentSessionThreadModifiedError extends Schema.TaggedError<AgentSessionThr
   }
 }
 
+export class AgentSessionNotImportedError extends Schema.TaggedError<AgentSessionNotImportedError>()(
+  "AgentSessionNotImportedError",
+  { sessionId: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return `Session '${this.sessionId}' ${this.reason}.`;
+  }
+}
+
 // ACP imports read the history while holding the session-mutation lock, and an agent can
 // leave session/resume or initialize unanswered. Longer than session/load's own deadline.
 const NATIVE_HISTORY_READ_TIMEOUT = "2 minutes";
@@ -154,8 +163,9 @@ const make = Effect.gen(function* () {
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
-  const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
+  const importThreads = Effect.fn("importAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
+    claudeSessionId?: string,
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -214,8 +224,13 @@ const make = Effect.gen(function* () {
         ),
       );
     })).flat();
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources);
+    const outcomes = scanner.recentThreads(
+      project.workspaceRoot,
+      completedSources,
+      claudeSessionId,
+    );
     const importedThreadIds = new Set<ThreadId>();
+    const threadIds: Array<ThreadId> = [];
     let importedCount = 0;
     let skippedCount = 0;
 
@@ -231,6 +246,7 @@ const make = Effect.gen(function* () {
         );
         if (outcome._tag === "AlreadyImported") {
           importedThreadIds.add(threadId);
+          threadIds.push(threadId);
           return;
         }
         if (outcome._tag === "Duplicate") {
@@ -498,10 +514,46 @@ const make = Effect.gen(function* () {
         } else if (imported === false) {
           skippedCount += 1;
         }
+        if (imported !== false) threadIds.push(threadId);
       }),
     );
 
-    return { importedCount, skippedCount } satisfies AgentSessionImportResult;
+    return { importedCount, skippedCount, threadIds };
+  });
+
+  const importRecentAgentThreads = (input: AgentSessionImportInput) =>
+    importThreads(input).pipe(
+      Effect.map(({ importedCount, skippedCount }): AgentSessionImportResult => ({
+        importedCount,
+        skippedCount,
+      })),
+    );
+
+  /** Imports one Claude Code session, whatever its age, into a thread that resumes it natively. */
+  const importClaudeSession = Effect.fn("importClaudeSessionV2")(function* (input: {
+    readonly projectId: ProjectId;
+    readonly sessionId: string;
+  }) {
+    if (!CLAUDE_SESSION_ID_PATTERN.test(input.sessionId)) {
+      return yield* new AgentSessionNotImportedError({
+        sessionId: input.sessionId,
+        reason: "is not a Claude Code session id",
+      });
+    }
+    const { threadIds } = yield* importThreads({ projectId: input.projectId }, input.sessionId);
+    const threadId = threadIds[0];
+    const found =
+      threadId === undefined
+        ? Option.none()
+        : yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+    if (threadId === undefined || Option.isNone(found) || found.value.thread.deletedAt !== null) {
+      return yield* new AgentSessionNotImportedError({
+        sessionId: input.sessionId,
+        reason:
+          "was not found in this project's Claude Code transcripts, could not be read, or already belongs to another thread",
+      });
+    }
+    return threadId;
   });
 
   /**
@@ -602,7 +654,7 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importNativeHistory };
+  return { importRecentAgentThreads, importClaudeSession, importNativeHistory };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

@@ -1546,6 +1546,47 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("finds one Claude session by id, however old, and only that one", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-by-id-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-by-id-codex-");
+        const workspace = yield* makeTempDir("t3code-by-id-workspace-");
+        const oldId = "0f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const recentId = "1f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [sessionId, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-by-id", `${sessionId}.jsonl`),
+            contents: [
+              { type: "user", cwd: workspace, sessionId, message: { role: "user", content: "Hi" } },
+              { type: "assistant", sessionId, message: { role: "assistant", content: "Hello" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const ids = (claudeSessionId?: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            const outcomes = yield* Stream.runCollect(
+              scanner.recentThreads(workspace, [], claudeSessionId),
+            );
+            return outcomes.flatMap((outcome) =>
+              outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+            );
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        expect(yield* ids()).toEqual([recentId]);
+        expect(yield* ids(oldId)).toEqual([oldId]);
+      }),
+    );
+
     it.effect("repeated imports reach older transcripts behind already-imported ones", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

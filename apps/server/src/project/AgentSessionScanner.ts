@@ -250,6 +250,8 @@ export class AgentSessionScanner extends Context.Service<
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
+      /** Only this Claude Code session, whatever its age. */
+      claudeSessionId?: string,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
@@ -2203,6 +2205,7 @@ export const make = Effect.gen(function* () {
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
+    claudeSessionId: string | undefined,
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
@@ -2283,8 +2286,11 @@ export const make = Effect.gen(function* () {
       const resolved = path.resolve(expanded);
       if (!(yield* belongsToRoot(resolved))) continue;
 
+      if (claudeSessionId !== undefined && candidate.source !== "claudeAgent") continue;
       for (const transcript of candidate.transcripts) {
-        if (
+        if (claudeSessionId !== undefined) {
+          if (path.basename(transcript.filePath) !== `${claudeSessionId}.jsonl`) continue;
+        } else if (
           transcript.mtimeMs === null ||
           transcript.mtimeMs < cutoffMs ||
           transcript.mtimeMs > nowMs
@@ -2293,7 +2299,7 @@ export const make = Effect.gen(function* () {
         }
         eligibleTranscripts.push({
           candidate,
-          transcript: { ...transcript, mtimeMs: transcript.mtimeMs },
+          transcript: { ...transcript, mtimeMs: transcript.mtimeMs ?? nowMs },
         });
       }
     }
@@ -2531,7 +2537,8 @@ export const make = Effect.gen(function* () {
   const recentThreads: AgentSessionScanner["Service"]["recentThreads"] = (
     workspaceRoot,
     completedSources = [],
-  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
+    claudeSessionId,
+  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, claudeSessionId));
 
   return AgentSessionScanner.of({ scan, recentThreads });
 });

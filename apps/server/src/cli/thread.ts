@@ -1266,6 +1266,38 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const ClaudeSessionImportResult = Schema.Struct({ threadId: ThreadId, projectId: ProjectId });
+
+const threadImportCommand = Command.make("import", {
+  ...projectLocationFlags,
+  session: Argument.String("session").pipe(
+    Argument.withDescription("Claude Code session id, as `claude --resume` takes it."),
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withDescription(
+      "Project id or a path inside the project the session ran in. Defaults to the current folder.",
+    ),
+    Flag.withDefault("."),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Continue a Claude Code session as a thread and print its id."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.thread.import")(function* (tools) {
+        const project = yield* resolveProject(tools, flags.project);
+        const imported = yield* tools.call(
+          "t3_claude_session_import",
+          { projectId: project.id, sessionId: flags.session },
+          ClaudeSessionImportResult,
+        );
+        yield* flags.json ? printJson(imported) : Console.log(imported.threadId);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1273,5 +1305,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadImportCommand,
   ]),
 );

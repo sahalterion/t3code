@@ -55,6 +55,7 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 
 // A linked environment's session drives this one's real orchestrator through
@@ -187,8 +188,9 @@ const layerTools = Layer.mergeAll(
   Layer.provide(
     Layer.merge(
       Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
-      Layer.merge(
+      Layer.mergeAll(
         Layer.mock(ThreadImportService.ThreadImportService)({}),
+        Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
         HandoffTestkit.layerUnused,
       ),
     ),
