@@ -1318,6 +1318,7 @@ const threadReleaseCommand = Command.make("release", {
   ),
   force: Flag.Boolean("force").pipe(
     Flag.withDescription("Also stop a running turn, like Force stop in the app."),
+    Flag.withDefault(false),
   ),
   json: jsonFlag,
 }).pipe(

@@ -327,13 +327,16 @@ const make = Effect.gen(function* () {
                 if (runs.length > 0) {
                   // Turns run here shift positions against a capped transcript window, so match
                   // by content: only a transcript message the thread lacks counts as skipped.
+                  // The transcript holds a prompt with the sender note T3 added for the agent.
+                  const contentKey = (role: string, text: string) =>
+                    `${role}:${text.replace(/^\[T3 Code: [^\n]*\]\n\n/u, "")}`;
                   const unmatched = new Map<string, number>();
                   for (const { role, text } of stored) {
-                    const key = `${role}:${text}`;
+                    const key = contentKey(role, text);
                     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
                   }
                   const missing = thread.messages.filter(({ role, text }) => {
-                    const key = `${role}:${text}`;
+                    const key = contentKey(role, text);
                     const left = unmatched.get(key) ?? 0;
                     unmatched.set(key, left - 1);
                     return left <= 0;

@@ -201,6 +201,7 @@ const decodeClaudeProcessEntry = Schema.decodeUnknownOption(
     Schema.Struct({
       pid: Schema.Int.check(Schema.isGreaterThan(0)),
       sessionId: Schema.String,
+      entrypoint: Schema.optionalKey(Schema.String),
     }),
   ),
 );
@@ -2620,6 +2621,8 @@ export const make = Effect.gen(function* () {
         if (
           Option.isSome(info) &&
           info.value.sessionId === sessionId &&
+          // T3 Code's own process for a thread is not another program; releasing the thread ends it.
+          info.value.entrypoint !== "t3-code" &&
           (yield* isProcessAlive(info.value.pid))
         ) {
           runningProcessId = info.value.pid;

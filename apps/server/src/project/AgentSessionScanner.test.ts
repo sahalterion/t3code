@@ -1683,14 +1683,16 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           });
         }
         // Claude Code lists each running process; a stale entry whose process is gone is ignored.
-        const claudeProcess = (pid: number, sessionId: string) =>
+        const claudeProcess = (pid: number, sessionId: string, entrypoint = "cli") =>
           writeTranscript({
             filePath: path.join(claudeHomePath, "sessions", `${pid}.json`),
-            contents: JSON.stringify({ pid, sessionId, cwd: plain }),
+            contents: JSON.stringify({ pid, sessionId, cwd: plain, entrypoint }),
             mtimeMs: nowMs,
           });
         yield* claudeProcess(process.pid, inPlain);
         yield* claudeProcess(4_194_304, inWorktree);
+        // T3 Code's own process for a thread does not count.
+        yield* claudeProcess(process.ppid, inWorktree, "t3-code");
         const find = (sessionId: string) =>
           Effect.gen(function* () {
             const scanner = yield* AgentSessionScanner.AgentSessionScanner;

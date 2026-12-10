@@ -678,7 +678,16 @@ it.effect("re-import appends the transcript messages an import thread with runs 
     const windowed = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
     windowed.source.size = 300;
     windowed.source.mtimeMs = 4;
-    windowed.thread.messages.splice(1, 1, ...turn);
+    // The transcript's copy of a prompt sent through T3's tools carries a sender note.
+    windowed.thread.messages.splice(
+      1,
+      1,
+      {
+        ...turn[0]!,
+        text: `[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n${turn[0]!.text}`,
+      },
+      turn[1]!,
+    );
 
     expect(yield* (yield* makeImporter([windowed])).run).toEqual({
       importedCount: 0,
