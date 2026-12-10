@@ -713,12 +713,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // A moved thread carries the link that moved it, like a launch.
     "stamped",
   ),
-  t3_claude_session_import: McpToolAccess.writesEnvironment((input) =>
+  t3_agent_session_import: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projectId = yield* resolveProjectId(yield* readCaller(), input.projectId);
       const importer = yield* AgentSessionImporter.AgentSessionImporter;
       const threadId = yield* importer
-        .importClaudeSession({ projectId, sessionId: input.sessionId })
+        .importAgentSession({ projectId, sessionId: input.sessionId })
         .pipe(
           Effect.mapError(
             (error) =>

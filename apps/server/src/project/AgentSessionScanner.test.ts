@@ -1571,11 +1571,61 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             mtimeMs: nowMs - ageMs,
           });
         }
-        const ids = (claudeSessionId?: string) =>
+        const ids = (sessionId?: string) =>
           Effect.gen(function* () {
             const scanner = yield* AgentSessionScanner.AgentSessionScanner;
             const outcomes = yield* Stream.runCollect(
-              scanner.recentThreads(workspace, [], claudeSessionId),
+              scanner.recentThreads(workspace, [], sessionId),
+            );
+            return outcomes.flatMap((outcome) =>
+              outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+            );
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        expect(yield* ids()).toEqual([recentId]);
+        expect(yield* ids(oldId)).toEqual([oldId]);
+      }),
+    );
+
+    it.effect("finds one Codex rollout by id, however old", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-codex-by-id-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-by-id-codex-");
+        const workspace = yield* makeTempDir("t3code-codex-by-id-workspace-");
+        const oldId = "019a5f00-0000-7000-8000-0000000000aa";
+        const recentId = "019a5f00-0000-7000-8000-0000000000bb";
+        for (const [id, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(
+              codexHomePath,
+              "sessions",
+              "2026",
+              "06",
+              "01",
+              `rollout-2026-06-01T10-00-00-${id}.jsonl`,
+            ),
+            contents: [
+              encodeTranscriptRecord({ type: "session_meta", payload: { id, cwd: workspace } }),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                timestamp: "2026-06-01T10:00:00.000Z",
+                payload: { type: "user_message", message: "Hi" },
+              }),
+            ].join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const ids = (sessionId?: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            const outcomes = yield* Stream.runCollect(
+              scanner.recentThreads(workspace, [], sessionId),
             );
             return outcomes.flatMap((outcome) =>
               outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],

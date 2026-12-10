@@ -1266,12 +1266,12 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
-const ClaudeSessionImportResult = Schema.Struct({ threadId: ThreadId, projectId: ProjectId });
+const AgentSessionImportResult = Schema.Struct({ threadId: ThreadId, projectId: ProjectId });
 
 const threadImportCommand = Command.make("import", {
   ...projectLocationFlags,
   session: Argument.String("session").pipe(
-    Argument.withDescription("Claude Code session id, as `claude --resume` takes it."),
+    Argument.withDescription("Claude Code or Codex session id."),
   ),
   project: Flag.String("project").pipe(
     Flag.withDescription(
@@ -1281,16 +1281,16 @@ const threadImportCommand = Command.make("import", {
   ),
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("Continue a Claude Code session as a thread and print its id."),
+  Command.withDescription("Continue a Claude Code or Codex session as a thread and print its id."),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.thread.import")(function* (tools) {
         const project = yield* resolveProject(tools, flags.project);
         const imported = yield* tools.call(
-          "t3_claude_session_import",
+          "t3_agent_session_import",
           { projectId: project.id, sessionId: flags.session },
-          ClaudeSessionImportResult,
+          AgentSessionImportResult,
         );
         yield* flags.json ? printJson(imported) : Console.log(imported.threadId);
       }),

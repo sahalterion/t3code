@@ -165,7 +165,7 @@ const make = Effect.gen(function* () {
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
   const importThreads = Effect.fn("importAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
-    claudeSessionId?: string,
+    sessionId?: string,
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -224,11 +224,7 @@ const make = Effect.gen(function* () {
         ),
       );
     })).flat();
-    const outcomes = scanner.recentThreads(
-      project.workspaceRoot,
-      completedSources,
-      claudeSessionId,
-    );
+    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources, sessionId);
     const importedThreadIds = new Set<ThreadId>();
     const threadIds: Array<ThreadId> = [];
     let importedCount = 0;
@@ -545,15 +541,15 @@ const make = Effect.gen(function* () {
       })),
     );
 
-  /** Imports one Claude Code session, whatever its age, into a thread that resumes it natively. */
-  const importClaudeSession = Effect.fn("importClaudeSessionV2")(function* (input: {
+  /** Imports one Claude Code or Codex session, whatever its age, into a thread that resumes it natively. */
+  const importAgentSession = Effect.fn("importAgentSessionV2")(function* (input: {
     readonly projectId: ProjectId;
     readonly sessionId: string;
   }) {
     if (!CLAUDE_SESSION_ID_PATTERN.test(input.sessionId)) {
       return yield* new AgentSessionNotImportedError({
         sessionId: input.sessionId,
-        reason: "is not a Claude Code session id",
+        reason: "is not a Claude Code or Codex session id",
       });
     }
     const { threadIds } = yield* importThreads({ projectId: input.projectId }, input.sessionId);
@@ -566,7 +562,7 @@ const make = Effect.gen(function* () {
       return yield* new AgentSessionNotImportedError({
         sessionId: input.sessionId,
         reason:
-          "was not found in this project's Claude Code transcripts, could not be read, or already belongs to another thread",
+          "was not found in this project's Claude Code or Codex transcripts, could not be read, or already belongs to another thread",
       });
     }
     return threadId;
@@ -670,7 +666,7 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importClaudeSession, importNativeHistory };
+  return { importRecentAgentThreads, importAgentSession, importNativeHistory };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

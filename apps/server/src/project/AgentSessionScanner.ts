@@ -196,6 +196,15 @@ const CODEX_ROLLOUT_ID_PATTERN =
   /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.jsonl(?:\.zst)?$/i;
 // Codex zstd-compresses older rollouts; their byte limits and offsets count decompressed bytes.
 const COMPRESSED_TRANSCRIPT_SUFFIX = ".jsonl.zst";
+const transcriptHasSessionId = (
+  source: AgentSessionSource,
+  filePath: string,
+  sessionId: string,
+) => {
+  if (source === "claudeAgent") return filePath.split(/[\\/]/).pop() === `${sessionId}.jsonl`;
+  const match = CODEX_ROLLOUT_ID_PATTERN.exec(filePath);
+  return (match?.[2] ?? match?.[1])?.toLowerCase() === sessionId.toLowerCase();
+};
 const isCompressedTranscript = (filePath: string) =>
   filePath.endsWith(COMPRESSED_TRANSCRIPT_SUFFIX);
 // Codex records a chat's project only here; moving a chat leaves its rollout cwd unchanged.
@@ -250,8 +259,8 @@ export class AgentSessionScanner extends Context.Service<
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
-      /** Only this Claude Code session, whatever its age. */
-      claudeSessionId?: string,
+      /** Only this Claude Code or Codex session, whatever its age. */
+      sessionId?: string,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
@@ -2205,7 +2214,7 @@ export const make = Effect.gen(function* () {
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
-    claudeSessionId: string | undefined,
+    sessionId: string | undefined,
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
@@ -2286,10 +2295,16 @@ export const make = Effect.gen(function* () {
       const resolved = path.resolve(expanded);
       if (!(yield* belongsToRoot(resolved))) continue;
 
-      if (claudeSessionId !== undefined && candidate.source !== "claudeAgent") continue;
+      if (
+        sessionId !== undefined &&
+        candidate.source !== "claudeAgent" &&
+        candidate.source !== "codex"
+      ) {
+        continue;
+      }
       for (const transcript of candidate.transcripts) {
-        if (claudeSessionId !== undefined) {
-          if (path.basename(transcript.filePath) !== `${claudeSessionId}.jsonl`) continue;
+        if (sessionId !== undefined) {
+          if (!transcriptHasSessionId(candidate.source, transcript.filePath, sessionId)) continue;
         } else if (
           transcript.mtimeMs === null ||
           transcript.mtimeMs < cutoffMs ||
@@ -2537,8 +2552,8 @@ export const make = Effect.gen(function* () {
   const recentThreads: AgentSessionScanner["Service"]["recentThreads"] = (
     workspaceRoot,
     completedSources = [],
-    claudeSessionId,
-  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, claudeSessionId));
+    sessionId,
+  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, sessionId));
 
   return AgentSessionScanner.of({ scan, recentThreads });
 });

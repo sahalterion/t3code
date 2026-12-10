@@ -221,14 +221,15 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
-const ClaudeSessionImportTool = Tool.make("t3_claude_session_import", {
+const AgentSessionImportTool = Tool.make("t3_agent_session_import", {
   ...shared,
   description:
-    "Continue a Claude Code session started outside T3 Code, such as in a terminal, as a thread here. The thread resumes that session natively. It must have run in the project's folder or one of its worktrees. Omit `projectId` for yours. Importing it again returns the same thread.",
+    "Continue a Claude Code or Codex session started outside T3 Code, such as in a terminal, as a thread here. The thread resumes that session natively. It must have run in the project's folder or one of its worktrees. Omit `projectId` for yours. Importing it again returns the same thread.",
   parameters: Schema.Struct({
     projectId: Schema.optional(ProjectId),
     sessionId: TrimmedNonEmptyString.annotate({
-      description: "The Claude Code session id, as `claude --resume` takes it.",
+      description:
+        "The Claude Code or Codex session id, as `claude --resume` or `codex resume` takes it.",
     }),
   }),
   success: Schema.Struct({ threadId: ThreadId, projectId: ProjectId }),
@@ -240,7 +241,7 @@ const ClaudeSessionImportTool = Tool.make("t3_claude_session_import", {
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ThreadImportTool,
-  ClaudeSessionImportTool,
+  AgentSessionImportTool,
   ProjectListTool,
   ProjectReadTool,
   ProjectCreateTool,
