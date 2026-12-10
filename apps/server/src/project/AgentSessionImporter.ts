@@ -326,13 +326,29 @@ const make = Effect.gen(function* () {
                     const key = `${role}:${text}`;
                     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
                   }
-                  const holdsAll = thread.messages.every(({ role, text }) => {
+                  const missing = thread.messages.filter(({ role, text }) => {
                     const key = `${role}:${text}`;
                     const left = unmatched.get(key) ?? 0;
                     unmatched.set(key, left - 1);
-                    return left > 0;
+                    return left <= 0;
                   });
-                  return holdsAll ? null : false;
+                  if (missing.length === 0) return null;
+                  // The user continued the session outside T3 (e.g. `claude --resume`): append
+                  // what the thread lacks as run-less history. Slots past the stored messages
+                  // keep message ids unique, and the next pass finds these by content.
+                  yield* eventSink.write({
+                    events: yield* Effect.forEach(
+                      missing.flatMap((message, offset) =>
+                        messageEvents({ threadId, index: stored.length + offset, message }),
+                      ),
+                      (event) =>
+                        Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({
+                          ...event,
+                          id,
+                        })),
+                    ),
+                  });
+                  return true;
                 }
                 if (stored.length > thread.messages.length) return false;
                 const events = [

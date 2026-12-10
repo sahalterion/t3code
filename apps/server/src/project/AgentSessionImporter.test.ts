@@ -558,7 +558,7 @@ it.effect("re-import brings back a deleted import thread with its continued tran
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("re-import leaves an import thread that has runs at its stored messages", () =>
+it.effect("re-import appends the transcript messages an import thread with runs lacks", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sink = yield* EventSink.EventSinkV2;
@@ -601,12 +601,25 @@ it.effect("re-import leaves an import thread that has runs at its stored message
       { role: "assistant", text: "Native continuation", createdAt: timestamp },
     );
 
-    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 1 });
-    expect(
-      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-        (message) => message.text,
-      ),
-    ).toEqual(["Fix it", "Fixed"]);
+    const storedTexts = Effect.map(
+      projections.getThreadRecords(threadId, ["messages"]),
+      (records) => records.messages.map((message) => message.text),
+    );
+    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 0 });
+    expect(yield* storedTexts).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+    ]);
+    // A second identical re-import appends nothing.
+    yield* (yield* makeImporter([continued])).run;
+    expect(yield* storedTexts).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+    ]);
 
     // A turn run here, then a transcript window that no longer reaches back to "Fixed".
     const turn = [
@@ -618,7 +631,7 @@ it.effect("re-import leaves an import thread that has runs at its stored message
         ImportedHistory.importedMessageEvents({
           prefix: "turn",
           threadId,
-          index: index + 2,
+          index: index + 4,
           message,
         }),
       ),
@@ -636,7 +649,14 @@ it.effect("re-import leaves an import thread that has runs at its stored message
       (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
         (message) => message.text,
       ),
-    ).toEqual(["Fix it", "Fixed", "Continue here", "Continued here"]);
+    ).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+      "Continue here",
+      "Continued here",
+    ]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
