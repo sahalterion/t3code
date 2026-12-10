@@ -1034,7 +1034,10 @@ describe("import by session id without a project", () => {
     projectRoot,
     runningProcessId: null,
   });
-  const run = (location: AgentSessionScanner.AgentSessionLocation, registeredRoots: string[]) =>
+  const runInScope = (
+    location: AgentSessionScanner.AgentSessionLocation,
+    registeredRoots: string[],
+  ) =>
     Effect.gen(function* () {
       const bootstrapped: Array<string> = [];
       const importer = yield* makeImporter(
@@ -1048,7 +1051,9 @@ describe("import by session id without a project", () => {
       );
       const result = yield* importer.importAgentSession({ sessionId });
       return { result, bootstrapped };
-    }).pipe(Effect.scoped, Effect.provide(persistence));
+    });
+  const run = (location: AgentSessionScanner.AgentSessionLocation, registeredRoots: string[]) =>
+    runInScope(location, registeredRoots).pipe(Effect.scoped, Effect.provide(persistence));
 
   it.effect("uses the registered project whose folder the session ran in", () =>
     Effect.gen(function* () {
@@ -1082,6 +1087,23 @@ describe("import by session id without a project", () => {
       expect(result.projectId).not.toBe(projectId);
       expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${sessionId}`);
     }),
+  );
+
+  it.effect("creates the thread unsettled, where the bulk import settles it", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const bulk = candidate(CODEX_MODEL_SELECTION, "bulk-settled");
+      yield* (yield* makeImporter([bulk])).run;
+      const bulkThread = yield* projections.getThread(importId(bulk));
+      expect(bulkThread.settledOverride).toBe("settled");
+
+      const { result } = yield* runInScope(located("/workspace/project", "/workspace/project"), [
+        "/workspace/project",
+      ]);
+      const single = yield* projections.getThread(result.threadId);
+      expect(single.settledOverride).toBeNull();
+      expect(single.settledAt).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
   );
 
   it.effect("refuses a session a Claude Code process still has open", () =>

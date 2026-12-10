@@ -421,8 +421,9 @@ const make = Effect.gen(function* () {
             createdAt,
             updatedAt,
             archivedAt: null,
-            settledOverride: "settled",
-            settledAt: updatedAt,
+            // A single-session import is one the user wants to continue now.
+            settledOverride: sessionId === undefined ? "settled" : null,
+            settledAt: sessionId === undefined ? updatedAt : null,
             unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,
