@@ -354,7 +354,7 @@ const ThreadReleaseTool = Tool.make("t3_thread_release", {
 })
   .annotate(Tool.Title, "Release a T3 thread's provider session")
   .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.threadCliOnly);
 
 const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   description:

@@ -236,7 +236,9 @@ const AgentSessionImportTool = Tool.make("t3_agent_session_import", {
   dependencies: [...shared.dependencies, AgentSessionImporter.AgentSessionImporter],
 })
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Only the `t3` command line is offered this; agents are not.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.threadCliOnly);
 
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,

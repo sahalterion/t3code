@@ -105,3 +105,11 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
     ).runtimeModeCeiling,
   ).toBe("auto");
 });
+
+it("offers CLI-only tools to the t3 command line and to no other client", () => {
+  const client = (name: string) => ({ clientInfo: { name, version: "1.0.0" } });
+  expect(McpInvocationContext.threadCliOnly(client("t3-thread-cli"))).toBe(true);
+  expect(McpInvocationContext.threadCliOnly(client("claude-code"))).toBe(false);
+  expect(McpInvocationContext.threadCliOnly(client(""))).toBe(false);
+  expect(McpInvocationContext.threadCliOnly({})).toBe(false);
+});

@@ -820,7 +820,6 @@ function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): never {
 it.effect.each([
   { toolName: "t3_thread_interrupt", args: {} },
   { toolName: "t3_thread_force_stop", args: { runId: "run:active" } },
-  { toolName: "t3_thread_release", args: {} },
   { toolName: "t3_workflow_stop", args: { subagentId: "workflow-coordinator" } },
 ])(
   "a caller cannot use $toolName on a thread that runs above its own modes",
