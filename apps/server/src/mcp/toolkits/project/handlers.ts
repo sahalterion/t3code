@@ -715,10 +715,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   t3_agent_session_import: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
-      const projectId = yield* resolveProjectId(yield* readCaller(), input.projectId);
       const importer = yield* AgentSessionImporter.AgentSessionImporter;
-      const threadId = yield* importer
-        .importAgentSession({ projectId, sessionId: input.sessionId })
+      return yield* importer
+        .importAgentSession({
+          sessionId: input.sessionId,
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        })
         .pipe(
           Effect.mapError(
             (error) =>
@@ -731,7 +733,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               }),
           ),
         );
-      return { threadId, projectId };
     }),
   ),
   t3_project_list: McpToolAccess.reads((input) =>

@@ -252,6 +252,15 @@ export type AgentSessionRecentThread =
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Skipped" };
 
+export interface AgentSessionLocation {
+  readonly provider: AgentSessionSource;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly cwd: string;
+  readonly filePath: string;
+  /** The main checkout when `cwd` is a linked worktree, otherwise `cwd`. */
+  readonly projectRoot: string;
+}
+
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
@@ -262,6 +271,10 @@ export class AgentSessionScanner extends Context.Service<
       /** Only this Claude Code or Codex session, whatever its age. */
       sessionId?: string,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
+    /** Where a Claude Code or Codex session's transcript lives, across every configured home. */
+    readonly findSession: (
+      sessionId: string,
+    ) => Effect.Effect<Option.Option<AgentSessionLocation>, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
 
@@ -2549,13 +2562,45 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const findSession: AgentSessionScanner["Service"]["findSession"] = Effect.fn(
+    "AgentSessionScanner.findSession",
+  )(function* (sessionId) {
+    if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
+      cachedCandidates = yield* collectCandidates();
+    }
+    const found = cachedCandidates.candidates
+      .flatMap((candidate) =>
+        candidate.source !== "claudeAgent" && candidate.source !== "codex"
+          ? []
+          : candidate.transcripts.flatMap((transcript) =>
+              transcriptHasSessionId(candidate.source, transcript.filePath, sessionId)
+                ? [{ candidate, transcript }]
+                : [],
+            ),
+      )
+      .sort((left, right) => (right.transcript.mtimeMs ?? 0) - (left.transcript.mtimeMs ?? 0))[0];
+    if (found === undefined) return Option.none();
+    const expanded = expandHomePath(found.candidate.cwd.trim(), homeDir);
+    if (!path.isAbsolute(expanded)) return Option.none();
+    const cwd = path.resolve(expanded);
+    if (isExcludedProjectPath(cwd)) return Option.none();
+    const project = (yield* resolveDirectoryProjects([cwd])).get(cwd) ?? null;
+    return Option.some({
+      provider: found.candidate.source,
+      providerInstanceId: found.candidate.providerInstanceId,
+      cwd,
+      filePath: found.transcript.filePath,
+      projectRoot: project?.path ?? cwd,
+    });
+  });
+
   const recentThreads: AgentSessionScanner["Service"]["recentThreads"] = (
     workspaceRoot,
     completedSources = [],
     sessionId,
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, sessionId));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  return AgentSessionScanner.of({ scan, recentThreads, findSession });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

@@ -1275,9 +1275,9 @@ const threadImportCommand = Command.make("import", {
   ),
   project: Flag.String("project").pipe(
     Flag.withDescription(
-      "Project id or a path inside the project the session ran in. Defaults to the current folder.",
+      "Project id or a path inside the project to import into. Without it the project is found from where the session ran, and its folder is added when no project has it.",
     ),
-    Flag.withDefault("."),
+    Flag.optional,
   ),
   json: jsonFlag,
 }).pipe(
@@ -1286,10 +1286,15 @@ const threadImportCommand = Command.make("import", {
     withThreadTools(
       flags,
       Effect.fn("cli.thread.import")(function* (tools) {
-        const project = yield* resolveProject(tools, flags.project);
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
         const imported = yield* tools.call(
           "t3_agent_session_import",
-          { projectId: project.id, sessionId: flags.session },
+          {
+            sessionId: flags.session,
+            ...(project === undefined ? {} : { projectId: project.id }),
+          },
           AgentSessionImportResult,
         );
         yield* flags.json ? printJson(imported) : Console.log(imported.threadId);

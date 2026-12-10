@@ -224,7 +224,7 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
 const AgentSessionImportTool = Tool.make("t3_agent_session_import", {
   ...shared,
   description:
-    "Continue a Claude Code or Codex session started outside T3 Code, such as in a terminal, as a thread here. The thread resumes that session natively. It must have run in the project's folder or one of its worktrees. Omit `projectId` for yours. Importing it again returns the same thread.",
+    "Continue a Claude Code or Codex session started outside T3 Code, such as in a terminal, as a thread here. The thread resumes that session natively. It must have run in the project's folder or one of its worktrees. Omit `projectId` to find the project from where the session ran, registering its folder when no project has it. Importing it again returns the same thread.",
   parameters: Schema.Struct({
     projectId: Schema.optional(ProjectId),
     sessionId: TrimmedNonEmptyString.annotate({

@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   type AgentSessionSource,
   type ServerSettingsError,
@@ -195,6 +195,11 @@ const makeImporter = Effect.fn(function* (
     readonly workspaceRoot: string;
     readonly scanner: AgentSessionScanner.AgentSessionScanner["Service"];
   },
+  lookup?: {
+    readonly location: AgentSessionScanner.AgentSessionLocation;
+    readonly registeredRoots: ReadonlyArray<string>;
+    readonly bootstrapped: Array<string>;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.EventStoreV2;
@@ -243,6 +248,7 @@ const makeImporter = Effect.fn(function* (
           realScan === undefined
             ? Layer.mock(AgentSessionScanner.AgentSessionScanner)({
                 recentThreads: () => Stream.fromIterable(candidates),
+                findSession: () => Effect.succeed(Option.fromUndefinedOr(lookup?.location)),
               })
             : Layer.succeed(AgentSessionScanner.AgentSessionScanner, realScan.scanner),
           Layer.mock(ProjectService.ProjectService)({
@@ -256,6 +262,38 @@ const makeImporter = Effect.fn(function* (
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,
+              }),
+            getByWorkspaceRoot: (root) =>
+              Effect.succeed(
+                lookup?.registeredRoots.includes(root)
+                  ? Option.some({
+                      id: projectId,
+                      title: "Project",
+                      workspaceRoot: root,
+                      defaultModelSelection: null,
+                      scripts: [],
+                      createdAt: timestamp,
+                      updatedAt: timestamp,
+                      deletedAt: null,
+                    })
+                  : Option.none(),
+              ),
+            bootstrap: (input) =>
+              Effect.sync(() => {
+                lookup?.bootstrapped.push(input.workspaceRoot);
+                return {
+                  created: true,
+                  project: {
+                    id: input.projectId,
+                    title: input.title,
+                    workspaceRoot: input.workspaceRoot,
+                    defaultModelSelection: null,
+                    scripts: [],
+                    createdAt: timestamp,
+                    updatedAt: timestamp,
+                    deletedAt: null,
+                  },
+                };
               }),
           }),
           Layer.mock(Orchestrator.OrchestratorV2)({
@@ -283,6 +321,7 @@ const makeImporter = Effect.fn(function* (
   return {
     run: importer.importRecentAgentThreads({ projectId }),
     importNativeHistory: importer.importNativeHistory,
+    importAgentSession: importer.importAgentSession,
     published,
   };
 });
@@ -984,3 +1023,71 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
     );
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
+
+describe("import by session id without a project", () => {
+  const sessionId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
+  const located = (cwd: string, projectRoot: string) => ({
+    provider: "claudeAgent" as const,
+    providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+    cwd,
+    filePath: `/claude/${sessionId}.jsonl`,
+    projectRoot,
+  });
+  const run = (location: AgentSessionScanner.AgentSessionLocation, registeredRoots: string[]) =>
+    Effect.gen(function* () {
+      const bootstrapped: Array<string> = [];
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, sessionId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { location, registeredRoots, bootstrapped },
+      );
+      const result = yield* importer.importAgentSession({ sessionId });
+      return { result, bootstrapped };
+    }).pipe(Effect.scoped, Effect.provide(persistence));
+
+  it.effect("uses the registered project whose folder the session ran in", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/workspace/project", "/workspace/project"),
+        ["/workspace/project"],
+      );
+      expect(result.projectId).toBe(projectId);
+      expect(bootstrapped).toEqual([]);
+    }),
+  );
+
+  it.effect("uses the project of the main checkout that owns the linked worktree", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/workspace/project/.claude/worktrees/feat", "/workspace/project"),
+        ["/workspace/project"],
+      );
+      expect(result.projectId).toBe(projectId);
+      expect(bootstrapped).toEqual([]);
+    }),
+  );
+
+  it.effect("registers the main checkout when no project has the folder", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/elsewhere/repo/.claude/worktrees/feat", "/elsewhere/repo"),
+        [],
+      );
+      expect(bootstrapped).toEqual(["/elsewhere/repo"]);
+      expect(result.projectId).not.toBe(projectId);
+      expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${sessionId}`);
+    }),
+  );
+
+  it.effect("reports a session no transcript holds", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter([]);
+      const error = yield* Effect.flip(importer.importAgentSession({ sessionId }));
+      expect(error._tag).toBe("AgentSessionNotImportedError");
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+});

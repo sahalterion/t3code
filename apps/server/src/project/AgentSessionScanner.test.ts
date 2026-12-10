@@ -1637,6 +1637,67 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("locates a session by id and names the main checkout of its linked worktree", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-find-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-find-codex-");
+        const repo = yield* makeTempDir("t3code-find-repo-");
+        const plain = yield* makeTempDir("t3code-find-plain-");
+        const worktree = path.join(repo, ".claude", "worktrees", "feature");
+        yield* Effect.sync(() => {
+          const git = (...args: string[]) =>
+            NodeChildProcess.execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+          git("init");
+          git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Initial commit",
+          );
+          git("worktree", "add", "-b", "feature", worktree);
+        });
+        const inWorktree = "2f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const inPlain = "3f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [cwd, sessionId] of [
+          [worktree, inWorktree],
+          [plain, inPlain],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-find", `${sessionId}.jsonl`),
+            contents: encodeTranscriptRecord({
+              type: "user",
+              cwd,
+              sessionId,
+              message: { role: "user", content: "Hi" },
+            }),
+            mtimeMs: nowMs - 60 * 60 * 1000,
+          });
+        }
+        const find = (sessionId: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            return Option.getOrUndefined(yield* scanner.findSession(sessionId));
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        const fileSystem = yield* FileSystem.FileSystem;
+        expect(yield* find(inWorktree)).toMatchObject({
+          cwd: worktree,
+          projectRoot: yield* fileSystem.realPath(repo),
+        });
+        expect(yield* find(inPlain)).toMatchObject({ cwd: plain, projectRoot: plain });
+        expect(yield* find("4f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f")).toBeUndefined();
+      }),
+    );
+
     it.effect("repeated imports reach older transcripts behind already-imported ones", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

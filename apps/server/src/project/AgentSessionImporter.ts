@@ -8,6 +8,7 @@ import {
   AgentSessionImportProjectNotFoundError,
   AgentSessionScanError,
   AgentSessionSource,
+  CommandId,
   EventId,
   ProjectId,
   ProviderDriverKind,
@@ -541,9 +542,42 @@ const make = Effect.gen(function* () {
       })),
     );
 
+  /**
+   * The project a session ran in: the registered one for its folder or the main checkout of
+   * its linked worktree, else one created at that checkout.
+   */
+  const findSessionProject = Effect.fn("findSessionProjectV2")(function* (sessionId: string) {
+    const readFailure = (cause: unknown) =>
+      new AgentSessionScanError({ operation: "read-projects", cause });
+    const location = yield* scanner.findSession(sessionId);
+    if (Option.isNone(location)) {
+      return yield* new AgentSessionNotImportedError({
+        sessionId,
+        reason: "was not found in any Claude Code or Codex transcripts",
+      });
+    }
+    const { cwd, projectRoot } = location.value;
+    for (const root of cwd === projectRoot ? [cwd] : [cwd, projectRoot]) {
+      const registered = yield* projects
+        .getByWorkspaceRoot(root)
+        .pipe(Effect.mapError(readFailure));
+      if (Option.isSome(registered)) return registered.value.id;
+    }
+    const commandId = CommandId.make(`agent-session-import:project:${sessionId}`);
+    const { project } = yield* projects
+      .bootstrap({
+        commandId,
+        projectId: ProjectId.make(commandId),
+        title: projectRoot.split(/[\\/]/).findLast((part) => part !== "") ?? projectRoot,
+        workspaceRoot: projectRoot,
+      })
+      .pipe(Effect.mapError(readFailure));
+    return project.id;
+  });
+
   /** Imports one Claude Code or Codex session, whatever its age, into a thread that resumes it natively. */
   const importAgentSession = Effect.fn("importAgentSessionV2")(function* (input: {
-    readonly projectId: ProjectId;
+    readonly projectId?: ProjectId;
     readonly sessionId: string;
   }) {
     if (!CLAUDE_SESSION_ID_PATTERN.test(input.sessionId)) {
@@ -552,7 +586,8 @@ const make = Effect.gen(function* () {
         reason: "is not a Claude Code or Codex session id",
       });
     }
-    const { threadIds } = yield* importThreads({ projectId: input.projectId }, input.sessionId);
+    const projectId = input.projectId ?? (yield* findSessionProject(input.sessionId));
+    const { threadIds } = yield* importThreads({ projectId }, input.sessionId);
     const threadId = threadIds[0];
     const found =
       threadId === undefined
@@ -565,7 +600,7 @@ const make = Effect.gen(function* () {
           "was not found in this project's Claude Code or Codex transcripts, could not be read, or already belongs to another thread",
       });
     }
-    return threadId;
+    return { threadId, projectId };
   });
 
   /**
