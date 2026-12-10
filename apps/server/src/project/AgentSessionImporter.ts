@@ -94,6 +94,15 @@ export class AgentSessionNotImportedError extends Schema.TaggedError<AgentSessio
   }
 }
 
+export class AgentSessionInUseError extends Schema.TaggedError<AgentSessionInUseError>()(
+  "AgentSessionInUseError",
+  { sessionId: Schema.String, pid: Schema.Number },
+) {
+  override get message(): string {
+    return `Claude Code is still running this session in another process (pid ${this.pid}). Exit it, then import again.`;
+  }
+}
+
 // ACP imports read the history while holding the session-mutation lock, and an agent can
 // leave session/resume or initialize unanswered. Longer than session/load's own deadline.
 const NATIVE_HISTORY_READ_TIMEOUT = "2 minutes";
@@ -546,10 +555,12 @@ const make = Effect.gen(function* () {
    * The project a session ran in: the registered one for its folder or the main checkout of
    * its linked worktree, else one created at that checkout.
    */
-  const findSessionProject = Effect.fn("findSessionProjectV2")(function* (sessionId: string) {
+  const findSessionProject = Effect.fn("findSessionProjectV2")(function* (
+    sessionId: string,
+    location: Option.Option<AgentSessionScanner.AgentSessionLocation>,
+  ) {
     const readFailure = (cause: unknown) =>
       new AgentSessionScanError({ operation: "read-projects", cause });
-    const location = yield* scanner.findSession(sessionId);
     if (Option.isNone(location)) {
       return yield* new AgentSessionNotImportedError({
         sessionId,
@@ -586,7 +597,14 @@ const make = Effect.gen(function* () {
         reason: "is not a Claude Code or Codex session id",
       });
     }
-    const projectId = input.projectId ?? (yield* findSessionProject(input.sessionId));
+    const location = yield* scanner.findSession(input.sessionId);
+    if (Option.isSome(location) && location.value.runningProcessId !== null) {
+      return yield* new AgentSessionInUseError({
+        sessionId: input.sessionId,
+        pid: location.value.runningProcessId,
+      });
+    }
+    const projectId = input.projectId ?? (yield* findSessionProject(input.sessionId, location));
     const { threadIds } = yield* importThreads({ projectId }, input.sessionId);
     const threadId = threadIds[0];
     const found =

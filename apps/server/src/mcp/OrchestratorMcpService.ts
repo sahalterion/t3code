@@ -41,6 +41,8 @@ import {
   type ProjectId,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadForceStopInput,
+  type OrchestratorMcpThreadReleaseInput,
+  type OrchestratorMcpThreadReleaseResult,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
   type OrchestratorMcpThreadListInput,
@@ -274,6 +276,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadForceStopInput,
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestratorMcpFailure>;
+  readonly releaseThread: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpThreadReleaseInput,
+  ) => Effect.Effect<OrchestratorMcpThreadReleaseResult, OrchestratorMcpFailure>;
 }
 
 export class OrchestratorMcpService extends Context.Service<
@@ -4241,6 +4247,29 @@ const make = Effect.gen(function* () {
         runId: result.run.id,
         status: result.type === "already_terminal" ? result.run.status : "interrupt_requested",
       } satisfies OrchestratorMcpThreadInterruptResult;
+    }),
+    releaseThread: Effect.fn("OrchestratorMcpService.releaseThread")(function* (scope, input) {
+      if (scope.thread !== undefined) {
+        return yield* failure("capability_denied", "Release requires an external MCP client.");
+      }
+      const { limits, target } = yield* loadScopedThread(scope, input.threadId, []);
+      yield* assertTargetWithinLimits(limits, target.thread, scope.client);
+      return yield* threadManagement
+        .releaseThread({
+          threadId: input.threadId,
+          ...(input.force === undefined ? {} : { force: input.force }),
+          ...(input.timeoutSeconds === undefined ? {} : { timeoutMs: input.timeoutSeconds * 1000 }),
+        })
+        .pipe(
+          Effect.provideService(DispatchModeLimit, limits),
+          Effect.mapError((error) =>
+            error._tag === "ThreadManagementThreadBusyError"
+              ? failure("thread_not_interruptible", error.message)
+              : isThreadManagementError(error)
+                ? threadManagementFailure(error)
+                : failure("orchestration_error", errorMessage(error)),
+          ),
+        );
     }),
     forceStopThread: Effect.fn("OrchestratorMcpService.forceStopThread")(function* (scope, input) {
       if (scope.thread !== undefined) {

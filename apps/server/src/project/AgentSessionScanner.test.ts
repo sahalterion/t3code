@@ -1682,6 +1682,15 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             mtimeMs: nowMs - 60 * 60 * 1000,
           });
         }
+        // Claude Code lists each running process; a stale entry whose process is gone is ignored.
+        const claudeProcess = (pid: number, sessionId: string) =>
+          writeTranscript({
+            filePath: path.join(claudeHomePath, "sessions", `${pid}.json`),
+            contents: JSON.stringify({ pid, sessionId, cwd: plain }),
+            mtimeMs: nowMs,
+          });
+        yield* claudeProcess(process.pid, inPlain);
+        yield* claudeProcess(4_194_304, inWorktree);
         const find = (sessionId: string) =>
           Effect.gen(function* () {
             const scanner = yield* AgentSessionScanner.AgentSessionScanner;
@@ -1693,7 +1702,12 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           cwd: worktree,
           projectRoot: yield* fileSystem.realPath(repo),
         });
-        expect(yield* find(inPlain)).toMatchObject({ cwd: plain, projectRoot: plain });
+        expect(yield* find(inWorktree)).toMatchObject({ runningProcessId: null });
+        expect(yield* find(inPlain)).toMatchObject({
+          cwd: plain,
+          projectRoot: plain,
+          runningProcessId: process.pid,
+        });
         expect(yield* find("4f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f")).toBeUndefined();
       }),
     );

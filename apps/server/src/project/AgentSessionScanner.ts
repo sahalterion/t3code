@@ -196,6 +196,26 @@ const CODEX_ROLLOUT_ID_PATTERN =
   /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.jsonl(?:\.zst)?$/i;
 // Codex zstd-compresses older rollouts; their byte limits and offsets count decompressed bytes.
 const COMPRESSED_TRANSCRIPT_SUFFIX = ".jsonl.zst";
+const decodeClaudeProcessEntry = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      pid: Schema.Int.check(Schema.isGreaterThan(0)),
+      sessionId: Schema.String,
+    }),
+  ),
+);
+// Signal 0 only tests that the process exists; EPERM means it exists under another user.
+const isProcessAlive = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (
+        typeof error === "object" && error !== null && "code" in error && error.code === "EPERM"
+      );
+    }
+  });
 const transcriptHasSessionId = (
   source: AgentSessionSource,
   filePath: string,
@@ -253,6 +273,8 @@ export type AgentSessionRecentThread =
   | { readonly _tag: "Skipped" };
 
 export interface AgentSessionLocation {
+  /** A live Claude Code process that has this session open, e.g. a terminal `claude --resume`. */
+  readonly runningProcessId: number | null;
   readonly provider: AgentSessionSource;
   readonly providerInstanceId: ProviderInstanceId;
   readonly cwd: string;
@@ -2585,7 +2607,28 @@ export const make = Effect.gen(function* () {
     const cwd = path.resolve(expanded);
     if (isExcludedProjectPath(cwd)) return Option.none();
     const project = (yield* resolveDirectoryProjects([cwd])).get(cwd) ?? null;
+    // Claude Code lists each running process in `<home>/sessions/<pid>.json`.
+    let runningProcessId: number | null = null;
+    if (found.candidate.source === "claudeAgent") {
+      const sessionsDir = path.join(found.candidate.homePath, "sessions");
+      for (const entry of yield* listDirectory(sessionsDir)) {
+        if (!entry.endsWith(".json")) continue;
+        const contents = yield* fileSystem
+          .readFileString(path.join(sessionsDir, entry))
+          .pipe(Effect.orElseSucceed(() => ""));
+        const info = decodeClaudeProcessEntry(contents);
+        if (
+          Option.isSome(info) &&
+          info.value.sessionId === sessionId &&
+          (yield* isProcessAlive(info.value.pid))
+        ) {
+          runningProcessId = info.value.pid;
+          break;
+        }
+      }
+    }
     return Option.some({
+      runningProcessId,
       provider: found.candidate.source,
       providerInstanceId: found.candidate.providerInstanceId,
       cwd,

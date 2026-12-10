@@ -1032,6 +1032,7 @@ describe("import by session id without a project", () => {
     cwd,
     filePath: `/claude/${sessionId}.jsonl`,
     projectRoot,
+    runningProcessId: null,
   });
   const run = (location: AgentSessionScanner.AgentSessionLocation, registeredRoots: string[]) =>
     Effect.gen(function* () {
@@ -1081,6 +1082,31 @@ describe("import by session id without a project", () => {
       expect(result.projectId).not.toBe(projectId);
       expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${sessionId}`);
     }),
+  );
+
+  it.effect("refuses a session a Claude Code process still has open", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, sessionId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          location: {
+            ...located("/workspace/project", "/workspace/project"),
+            runningProcessId: 4242,
+          },
+          registeredRoots: ["/workspace/project"],
+          bootstrapped: [],
+        },
+      );
+      const error = yield* Effect.flip(importer.importAgentSession({ sessionId }));
+      expect(error.message).toBe(
+        "Claude Code is still running this session in another process (pid 4242). Exit it, then import again.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
   );
 
   it.effect("reports a session no transcript holds", () =>

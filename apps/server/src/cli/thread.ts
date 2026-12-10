@@ -1303,6 +1303,61 @@ const threadImportCommand = Command.make("import", {
   ),
 );
 
+const ThreadReleaseResult = Schema.Struct({
+  outcome: Schema.Literals(["released", "nothing_held", "releasing", "shared", "killed"]),
+  sharedWithThreadIds: Schema.Array(ThreadId),
+});
+
+const threadReleaseCommand = Command.make("release", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  timeout: Flag.Int("timeout").pipe(
+    Flag.withDescription("Seconds to wait for the provider process to exit."),
+    Flag.withDefault(30),
+  ),
+  force: Flag.Boolean("force").pipe(
+    Flag.withDescription("Also stop a running turn, like Force stop in the app."),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "End a thread's provider session and wait until its process has exited, so another program can take the session over.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.release")(function* (tools) {
+          const released = yield* tools.call(
+            "t3_thread_release",
+            {
+              threadId,
+              timeoutSeconds: flags.timeout,
+              ...(flags.force ? { force: true } : {}),
+            },
+            ThreadReleaseResult,
+          );
+          if (released.outcome === "releasing") {
+            return yield* new ThreadUsageError({
+              detail: `Thread ${threadId} is still shutting down its provider process. Try again shortly.`,
+            });
+          }
+          yield* flags.json
+            ? printJson(released)
+            : Console.log(
+                released.outcome === "nothing_held"
+                  ? `Thread ${threadId} held no provider process.`
+                  : released.outcome === "shared"
+                    ? `Thread ${threadId} let go of a provider process that other threads still use.`
+                    : `Released thread ${threadId}.`,
+              );
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1311,5 +1366,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
     threadImportCommand,
+    threadReleaseCommand,
   ]),
 );
