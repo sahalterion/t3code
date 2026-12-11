@@ -24848,5 +24848,13 @@
   "ca834f7ebabb9f37": [["label"], ": wykorzystano ", ["used"], "% na ", ["accounts"], " kontach"],
   "39b83a62239554fc": "Zresetuj kierunek pasków limitów użycia do domyślnego",
   "1d28859f957f9a4b": "Wykorzystano",
-  "4817dcff4ca87b3a": ["Do tej pory wykorzystano ", ["elapsed"], "%"]
+  "4817dcff4ca87b3a": ["Do tej pory wykorzystano ", ["elapsed"], "%"],
+  "417773cafadaf7e9": "Kontynuuj sesję",
+  "f1d8d1611831a17e": "Szukaj sesji",
+  "c220553eaba3c5a3": "Szukaj sesji...",
+  "2bec4f0aa06feb40": "Wczytywanie sesji",
+  "e212cef4b597bb7e": "Kontynuuj sesję",
+  "ffb94e4699aadc56": "Kontynuuj w wątku T3 Code sesję Claude Code lub Codex z tego projektu.",
+  "7faf5a9b9479f34e": "Nie znaleziono sesji Claude Code ani Codex dla tego projektu.",
+  "ffd42c4d50061cb6": "Brak pasujących sesji."
 }

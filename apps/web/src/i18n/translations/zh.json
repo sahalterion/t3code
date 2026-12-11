@@ -21643,5 +21643,13 @@
   "ca834f7ebabb9f37": [["label"], "：", ["accounts"], " 个账号共已用 ", ["used"], "%"],
   "39b83a62239554fc": "将用量限制进度条方向重置为默认值",
   "1d28859f957f9a4b": "已用",
-  "4817dcff4ca87b3a": ["此时应已用 ", ["elapsed"], "%"]
+  "4817dcff4ca87b3a": ["此时应已用 ", ["elapsed"], "%"],
+  "417773cafadaf7e9": "继续会话",
+  "f1d8d1611831a17e": "搜索会话",
+  "c220553eaba3c5a3": "搜索会话...",
+  "2bec4f0aa06feb40": "正在加载会话",
+  "e212cef4b597bb7e": "继续会话",
+  "ffb94e4699aadc56": "在 T3 Code 线程中继续此项目的 Claude Code 或 Codex 会话。",
+  "7faf5a9b9479f34e": "未找到此项目的 Claude Code 或 Codex 会话。",
+  "ffd42c4d50061cb6": "没有匹配的会话。"
 }

@@ -44,3 +44,12 @@ Conversation import is best-effort:
 - Keeps the first user prompt and the most recent visible user/assistant messages (up to 200 messages total), omitting tool activity and attachments.
 - Skips malformed/empty sessions, files over 4 GiB, sessions over 32 MiB of kept text/metadata, or sessions with over 100,000 records.
 - Each import pass reads up to 100 conversations and 4 GiB per project. Reopen the Welcome page and select the project in **Review all** to continue importing a larger batch; already-imported conversations are skipped.
+
+## Continue a terminal session
+
+To pick up one Claude Code or Codex session of any age, choose **Continue a session** on the new-thread screen, in a project's menu in the sidebar, or in the command palette. Sessions that ran in the project folder or one of its linked worktrees are listed newest first. **Continue** brings a session into a thread; **Open** appears for one that is already a thread. From a terminal, `t3 thread import <session-id>` does the same.
+
+Only one program should write to a session at a time:
+
+- Exit `claude` in the terminal before importing. T3 Code refuses a Claude Code session that another process still has open.
+- To go back to the terminal, run `t3 thread release <thread-id>` first. It stops T3 Code's copy of the session so `claude --resume` can use it.

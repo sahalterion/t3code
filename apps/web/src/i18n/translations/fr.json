@@ -23320,5 +23320,13 @@
   "ca834f7ebabb9f37": [["label"], " : ", ["used"], " % utilisé sur ", ["accounts"], " comptes"],
   "39b83a62239554fc": "Réinitialiser le sens des barres de limite d’utilisation à la valeur par défaut",
   "1d28859f957f9a4b": "Utilisé",
-  "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"]
+  "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"],
+  "417773cafadaf7e9": "Continuer une session",
+  "f1d8d1611831a17e": "Rechercher des sessions",
+  "c220553eaba3c5a3": "Rechercher des sessions...",
+  "2bec4f0aa06feb40": "Chargement des sessions",
+  "e212cef4b597bb7e": "Continuer une session",
+  "ffb94e4699aadc56": "Reprenez dans un fil T3 Code une session Claude Code ou Codex de ce projet.",
+  "7faf5a9b9479f34e": "Aucune session Claude Code ou Codex trouvée pour ce projet.",
+  "ffd42c4d50061cb6": "Aucune session correspondante."
 }

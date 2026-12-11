@@ -75,6 +75,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HistoryIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -90,6 +91,7 @@ import {
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { openContinueSession } from "./continueSessionDialogStore";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -2084,6 +2086,17 @@ function OpenCommandPaletteDialog(props: {
         <PinIcon className={ITEM_ICON_CLASS} />
       ),
       run: async () => toggleProjectGroupPin(currentProjectGroup),
+    });
+  }
+  if (contextualProjectRef !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-session",
+      searchTerms: ["continue", "resume", "session", "import", "claude", "codex", "terminal"],
+      title: gt`Continue a session`,
+      description: currentProjectGroup?.displayName ?? currentProject?.title,
+      icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openContinueSession(contextualProjectRef),
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;

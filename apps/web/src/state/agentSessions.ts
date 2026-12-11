@@ -17,3 +17,16 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:agent-sessions:import",
   tag: WS_METHODS.agentSessionsImport,
 });
+
+// Always fetched on open: an import elsewhere changes which sessions are already threads.
+export const agentSessionList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:agent-sessions:list",
+  tag: WS_METHODS.agentSessionsList,
+  staleTimeMs: 0,
+  idleTtlMs: 60_000,
+});
+
+export const agentSessionImportOne = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:agent-sessions:import-one",
+  tag: WS_METHODS.agentSessionsImportOne,
+});

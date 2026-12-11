@@ -22913,5 +22913,13 @@
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], "% used across ", ["accounts"], " accounts"],
   "39b83a62239554fc": "Reset usage limit bar direction to default",
   "1d28859f957f9a4b": "Used",
-  "4817dcff4ca87b3a": [["elapsed"], "% used by now"]
+  "4817dcff4ca87b3a": [["elapsed"], "% used by now"],
+  "417773cafadaf7e9": "Continue a session",
+  "f1d8d1611831a17e": "Search sessions",
+  "c220553eaba3c5a3": "Search sessions...",
+  "2bec4f0aa06feb40": "Loading sessions",
+  "e212cef4b597bb7e": "Continue a session",
+  "ffb94e4699aadc56": "Pick up a Claude Code or Codex session from this project in a T3 Code thread.",
+  "7faf5a9b9479f34e": "No Claude Code or Codex sessions found for this project.",
+  "ffd42c4d50061cb6": "No matching sessions."
 }

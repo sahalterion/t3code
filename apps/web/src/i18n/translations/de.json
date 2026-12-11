@@ -23284,5 +23284,13 @@
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % verbraucht über ", ["accounts"], " Konten"],
   "39b83a62239554fc": "Richtung der Nutzungslimit-Balken auf Standard zurücksetzen",
   "1d28859f957f9a4b": "Verbraucht",
-  "4817dcff4ca87b3a": [["elapsed"], " % sollten jetzt verbraucht sein"]
+  "4817dcff4ca87b3a": [["elapsed"], " % sollten jetzt verbraucht sein"],
+  "417773cafadaf7e9": "Sitzung fortsetzen",
+  "f1d8d1611831a17e": "Sitzungen durchsuchen",
+  "c220553eaba3c5a3": "Sitzungen durchsuchen...",
+  "2bec4f0aa06feb40": "Sitzungen werden geladen",
+  "e212cef4b597bb7e": "Sitzung fortsetzen",
+  "ffb94e4699aadc56": "Setze eine Claude-Code- oder Codex-Sitzung aus diesem Projekt in einem T3-Code-Thread fort.",
+  "7faf5a9b9479f34e": "Für dieses Projekt wurden keine Claude-Code- oder Codex-Sitzungen gefunden.",
+  "ffd42c4d50061cb6": "Keine passenden Sitzungen."
 }

@@ -23213,5 +23213,13 @@
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % usado entre ", ["accounts"], " cuentas"],
   "39b83a62239554fc": "Restablecer la dirección de las barras de límites de uso al valor predeterminado",
   "1d28859f957f9a4b": "Usado",
-  "4817dcff4ca87b3a": ["Debería haberse usado un ", ["elapsed"], "% a estas alturas"]
+  "4817dcff4ca87b3a": ["Debería haberse usado un ", ["elapsed"], "% a estas alturas"],
+  "417773cafadaf7e9": "Continuar una sesión",
+  "f1d8d1611831a17e": "Buscar sesiones",
+  "c220553eaba3c5a3": "Buscar sesiones...",
+  "2bec4f0aa06feb40": "Cargando sesiones",
+  "e212cef4b597bb7e": "Continuar una sesión",
+  "ffb94e4699aadc56": "Retoma en un hilo de T3 Code una sesión de Claude Code o Codex de este proyecto.",
+  "7faf5a9b9479f34e": "No se encontraron sesiones de Claude Code ni de Codex para este proyecto.",
+  "ffd42c4d50061cb6": "No hay sesiones que coincidan."
 }

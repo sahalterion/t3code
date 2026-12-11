@@ -23054,5 +23054,13 @@
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % använt över ", ["accounts"], " konton"],
   "39b83a62239554fc": "Återställ riktning för användningsgränsstaplar till standard",
   "1d28859f957f9a4b": "Använt",
-  "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"]
+  "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"],
+  "417773cafadaf7e9": "Fortsätt en session",
+  "f1d8d1611831a17e": "Sök sessioner",
+  "c220553eaba3c5a3": "Sök sessioner...",
+  "2bec4f0aa06feb40": "Läser in sessioner",
+  "e212cef4b597bb7e": "Fortsätt en session",
+  "ffb94e4699aadc56": "Fortsätt en Claude Code- eller Codex-session från det här projektet i en T3 Code-tråd.",
+  "7faf5a9b9479f34e": "Inga Claude Code- eller Codex-sessioner hittades för det här projektet.",
+  "ffd42c4d50061cb6": "Inga matchande sessioner."
 }
