@@ -1,4 +1,5 @@
 import { WS_METHODS } from "@t3tools/contracts";
+import { createAgentSessionPickerAtoms } from "@t3tools/client-runtime/state/agentSessions";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -18,15 +19,6 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   tag: WS_METHODS.agentSessionsImport,
 });
 
-// Always fetched on open: an import elsewhere changes which sessions are already threads.
-export const agentSessionList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:agent-sessions:list",
-  tag: WS_METHODS.agentSessionsList,
-  staleTimeMs: 0,
-  idleTtlMs: 60_000,
-});
-
-export const agentSessionImportOne = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:agent-sessions:import-one",
-  tag: WS_METHODS.agentSessionsImportOne,
-});
+const picker = createAgentSessionPickerAtoms(connectionAtomRuntime);
+export const agentSessionList = picker.list;
+export const agentSessionImportOne = picker.importOne;

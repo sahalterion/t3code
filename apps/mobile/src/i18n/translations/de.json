@@ -14138,5 +14138,11 @@
   ],
   "7a101aceb8045610": [
     ["count", "plural", { "one": [["count"], " läuft"], "other": [["count"], " laufen"] }]
-  ]
+  ],
+  "417773cafadaf7e9": "Sitzung fortsetzen",
+  "f1d8d1611831a17e": "Sitzungen durchsuchen",
+  "f3df3ef84126e598": "Sitzungen werden geladen…",
+  "eda279edfdbb0871": "Für dieses Projekt wurden keine Claude-Code- oder Codex-Sitzungen gefunden.",
+  "bf4184fbfc3b12a9": "Keine passenden Sitzungen.",
+  "7b0aa21dde485b57": "Öffnen"
 }

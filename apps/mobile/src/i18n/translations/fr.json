@@ -14145,5 +14145,11 @@
   ],
   "7a101aceb8045610": [
     ["count", "plural", { "one": [["count"], " en cours"], "other": [["count"], " en cours"] }]
-  ]
+  ],
+  "417773cafadaf7e9": "Continuer une session",
+  "f1d8d1611831a17e": "Rechercher des sessions",
+  "f3df3ef84126e598": "Chargement des sessions…",
+  "eda279edfdbb0871": "Aucune session Claude Code ou Codex trouvée pour ce projet.",
+  "bf4184fbfc3b12a9": "Aucune session correspondante.",
+  "7b0aa21dde485b57": "Ouvrir"
 }
