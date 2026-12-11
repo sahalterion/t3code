@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   type AgentSessionSource,
   type ServerSettingsError,
@@ -195,6 +195,11 @@ const makeImporter = Effect.fn(function* (
     readonly workspaceRoot: string;
     readonly scanner: AgentSessionScanner.AgentSessionScanner["Service"];
   },
+  lookup?: {
+    readonly location: AgentSessionScanner.AgentSessionLocation;
+    readonly registeredRoots: ReadonlyArray<string>;
+    readonly bootstrapped: Array<string>;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.EventStoreV2;
@@ -230,6 +235,7 @@ const makeImporter = Effect.fn(function* (
       Layer.provide(
         Layer.mergeAll(
           sinkLayer,
+          Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
           settings,
           Layer.succeed(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
           Layer.succeed(
@@ -243,6 +249,8 @@ const makeImporter = Effect.fn(function* (
           realScan === undefined
             ? Layer.mock(AgentSessionScanner.AgentSessionScanner)({
                 recentThreads: () => Stream.fromIterable(candidates),
+                listThreads: () => Stream.fromIterable(candidates),
+                findSession: () => Effect.succeed(Option.fromUndefinedOr(lookup?.location)),
               })
             : Layer.succeed(AgentSessionScanner.AgentSessionScanner, realScan.scanner),
           Layer.mock(ProjectService.ProjectService)({
@@ -256,6 +264,38 @@ const makeImporter = Effect.fn(function* (
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,
+              }),
+            getByWorkspaceRoot: (root) =>
+              Effect.succeed(
+                lookup?.registeredRoots.includes(root)
+                  ? Option.some({
+                      id: projectId,
+                      title: "Project",
+                      workspaceRoot: root,
+                      defaultModelSelection: null,
+                      scripts: [],
+                      createdAt: timestamp,
+                      updatedAt: timestamp,
+                      deletedAt: null,
+                    })
+                  : Option.none(),
+              ),
+            bootstrap: (input) =>
+              Effect.sync(() => {
+                lookup?.bootstrapped.push(input.workspaceRoot);
+                return {
+                  created: true,
+                  project: {
+                    id: input.projectId,
+                    title: input.title,
+                    workspaceRoot: input.workspaceRoot,
+                    defaultModelSelection: null,
+                    scripts: [],
+                    createdAt: timestamp,
+                    updatedAt: timestamp,
+                    deletedAt: null,
+                  },
+                };
               }),
           }),
           Layer.mock(Orchestrator.OrchestratorV2)({
@@ -283,6 +323,8 @@ const makeImporter = Effect.fn(function* (
   return {
     run: importer.importRecentAgentThreads({ projectId }),
     importNativeHistory: importer.importNativeHistory,
+    importAgentSession: importer.importAgentSession,
+    listAgentSessions: importer.listAgentSessions,
     published,
   };
 });
@@ -558,7 +600,7 @@ it.effect("re-import brings back a deleted import thread with its continued tran
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("re-import leaves an import thread that has runs at its stored messages", () =>
+it.effect("re-import appends the transcript messages an import thread with runs lacks", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sink = yield* EventSink.EventSinkV2;
@@ -601,12 +643,25 @@ it.effect("re-import leaves an import thread that has runs at its stored message
       { role: "assistant", text: "Native continuation", createdAt: timestamp },
     );
 
-    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 1 });
-    expect(
-      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-        (message) => message.text,
-      ),
-    ).toEqual(["Fix it", "Fixed"]);
+    const storedTexts = Effect.map(
+      projections.getThreadRecords(threadId, ["messages"]),
+      (records) => records.messages.map((message) => message.text),
+    );
+    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 0 });
+    expect(yield* storedTexts).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+    ]);
+    // A second identical re-import appends nothing.
+    yield* (yield* makeImporter([continued])).run;
+    expect(yield* storedTexts).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+    ]);
 
     // A turn run here, then a transcript window that no longer reaches back to "Fixed".
     const turn = [
@@ -618,7 +673,7 @@ it.effect("re-import leaves an import thread that has runs at its stored message
         ImportedHistory.importedMessageEvents({
           prefix: "turn",
           threadId,
-          index: index + 2,
+          index: index + 4,
           message,
         }),
       ),
@@ -626,7 +681,16 @@ it.effect("re-import leaves an import thread that has runs at its stored message
     const windowed = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
     windowed.source.size = 300;
     windowed.source.mtimeMs = 4;
-    windowed.thread.messages.splice(1, 1, ...turn);
+    // The transcript's copy of a prompt sent through T3's tools carries a sender note.
+    windowed.thread.messages.splice(
+      1,
+      1,
+      {
+        ...turn[0]!,
+        text: `[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n${turn[0]!.text}`,
+      },
+      turn[1]!,
+    );
 
     expect(yield* (yield* makeImporter([windowed])).run).toEqual({
       importedCount: 0,
@@ -636,7 +700,14 @@ it.effect("re-import leaves an import thread that has runs at its stored message
       (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
         (message) => message.text,
       ),
-    ).toEqual(["Fix it", "Fixed", "Continue here", "Continued here"]);
+    ).toEqual([
+      "Fix it",
+      "Fixed",
+      "Continue outside T3",
+      "Native continuation",
+      "Continue here",
+      "Continued here",
+    ]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
@@ -964,3 +1035,216 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
     );
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
+
+describe("import by session id without a project", () => {
+  const sessionId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
+  const located = (cwd: string, projectRoot: string) => ({
+    providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+    cwd,
+    projectRoot,
+    runningProcessId: null,
+  });
+  const runInScope = (
+    location: AgentSessionScanner.AgentSessionLocation,
+    registeredRoots: string[],
+  ) =>
+    Effect.gen(function* () {
+      const bootstrapped: Array<string> = [];
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, sessionId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { location, registeredRoots, bootstrapped },
+      );
+      const result = yield* importer.importAgentSession({ sessionId });
+      return { result, bootstrapped };
+    });
+  const run = (location: AgentSessionScanner.AgentSessionLocation, registeredRoots: string[]) =>
+    runInScope(location, registeredRoots).pipe(Effect.scoped, Effect.provide(persistence));
+
+  it.effect("uses the registered project whose folder the session ran in", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/workspace/project", "/workspace/project"),
+        ["/workspace/project"],
+      );
+      expect(result.projectId).toBe(projectId);
+      expect(bootstrapped).toEqual([]);
+    }),
+  );
+
+  it.effect("uses the project of the main checkout that owns the linked worktree", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/workspace/project/.claude/worktrees/feat", "/workspace/project"),
+        ["/workspace/project"],
+      );
+      expect(result.projectId).toBe(projectId);
+      expect(bootstrapped).toEqual([]);
+    }),
+  );
+
+  it.effect("registers the main checkout when no project has the folder", () =>
+    Effect.gen(function* () {
+      const { result, bootstrapped } = yield* run(
+        located("/elsewhere/repo/.claude/worktrees/feat", "/elsewhere/repo"),
+        [],
+      );
+      expect(bootstrapped).toEqual(["/elsewhere/repo"]);
+      expect(result.projectId).not.toBe(projectId);
+      expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${sessionId}`);
+    }),
+  );
+
+  it.effect("creates the thread unsettled, where the bulk import settles it", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const bulk = candidate(CODEX_MODEL_SELECTION, "bulk-settled");
+      yield* (yield* makeImporter([bulk])).run;
+      const bulkThread = yield* projections.getThread(importId(bulk));
+      expect(bulkThread.settledOverride).toBe("settled");
+
+      const { result } = yield* runInScope(located("/workspace/project", "/workspace/project"), [
+        "/workspace/project",
+      ]);
+      const single = yield* projections.getThread(result.threadId);
+      expect(single.settledOverride).toBeNull();
+      expect(single.settledAt).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect("refuses a session a Claude Code process still has open", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, sessionId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          location: {
+            ...located("/workspace/project", "/workspace/project"),
+            runningProcessId: 4242,
+          },
+          registeredRoots: ["/workspace/project"],
+          bootstrapped: [],
+        },
+      );
+      const error = yield* Effect.flip(importer.importAgentSession({ sessionId }));
+      expect(error.message).toBe(
+        "Claude Code is still running this session in another process (pid 4242). Exit it, then import again.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect("reports a session no transcript holds", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter([]);
+      const error = yield* Effect.flip(importer.importAgentSession({ sessionId }));
+      expect(error._tag).toBe("AgentSessionNotImportedError");
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+});
+
+describe("project session list and single import", () => {
+  const claudeId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
+  const location = {
+    providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+    cwd: "/workspace/project",
+    projectRoot: "/workspace/project",
+    runningProcessId: null,
+  };
+
+  it.effect(
+    "lists worktree sessions with their branch and marks imported ones with their thread",
+    () =>
+      Effect.gen(function* () {
+        const inRoot = candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent");
+        const inWorktree = {
+          ...candidate(CODEX_MODEL_SELECTION, "worktree-session"),
+          worktree: { path: "/workspace/project/.claude/worktrees/feat", branch: "feat" },
+        };
+        const importing = yield* makeImporter(
+          [inRoot],
+          Effect.void,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            location,
+            registeredRoots: ["/workspace/project"],
+            bootstrapped: [],
+          },
+        );
+        const { threadId } = yield* importing.importAgentSession({
+          sessionId: claudeId,
+          projectId,
+        });
+        const importer = yield* makeImporter([inRoot, inWorktree]);
+
+        const sessions = yield* importer.listAgentSessions(projectId);
+        expect(
+          sessions.map((session) => [
+            session.providerSessionId,
+            session.branch,
+            session.cwd,
+            session.threadId,
+          ]),
+        ).toEqual([
+          [claudeId, null, "/workspace/project", threadId],
+          ["worktree-session", "feat", "/workspace/project/.claude/worktrees/feat", null],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect("imports one session of the named provider instance and refuses another instance", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { location, registeredRoots: ["/workspace/project"], bootstrapped: [] },
+      );
+      const wrong = yield* Effect.flip(
+        importer.importAgentSession({
+          sessionId: claudeId,
+          projectId,
+          providerInstanceId: ProviderInstanceId.make("other-instance"),
+        }),
+      );
+      expect(wrong._tag).toBe("AgentSessionNotImportedError");
+      // The refusal happens before the import, so no thread is left behind.
+      expect((yield* importer.listAgentSessions(projectId)).map((s) => s.threadId)).toEqual([null]);
+      const result = yield* importer.importAgentSession({
+        sessionId: claudeId,
+        projectId,
+        providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+      });
+      expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${claudeId}`);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect(
+    "lists a session a native thread owns with that thread and omits one whose owner is deleted",
+    () =>
+      Effect.gen(function* () {
+        const owned = candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent");
+        const orphan = candidate(CODEX_MODEL_SELECTION, "deleted-owner-session");
+        const ownerId = yield* seedOwner(owned);
+        yield* seedOwner(orphan, "deleted");
+        const importer = yield* makeImporter([owned, orphan]);
+        const sessions = yield* importer.listAgentSessions(projectId);
+        expect(sessions.map((session) => [session.providerSessionId, session.threadId])).toEqual([
+          [claudeId, ownerId],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+});

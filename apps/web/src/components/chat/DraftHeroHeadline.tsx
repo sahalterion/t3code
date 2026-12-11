@@ -21,6 +21,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { moveDraftToProject } from "~/lib/moveDraftToProject";
+import { openContinueSession } from "../continueSessionDialogStore";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -269,6 +270,17 @@ export function DraftHeroHeadline({
       {scratchWorkspaceRoot === null ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
           {isScratchDraft ? projectSelector : orStartWithoutProject}
+        </p>
+      )}
+      {activeProjectRef === null || !hasResolvedProject || isScratchDraft ? null : (
+        <p className="mt-2 flex w-full items-center justify-center text-sm">
+          <InlineButton
+            tone="muted"
+            className="pointer-events-auto"
+            onClick={() => openContinueSession(activeProjectRef)}
+          >
+            <T>Continue a session</T>
+          </InlineButton>
         </p>
       )}
       {groupName === null || !sendsToGroup ? null : (

@@ -760,6 +760,17 @@ export function NewTaskDraftScreen(props: {
     void KeyboardController.dismiss({ animated: true });
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
+  const continueSession = () => {
+    if (isComposerInteractionLocked) {
+      return;
+    }
+    promptInputRef.current?.blur();
+    void KeyboardController.dismiss({ animated: true });
+    navigation.navigate("NewTaskContinueSession", {
+      environmentId: String(selectedProject.environmentId),
+      projectId: String(selectedProject.id),
+    });
+  };
   const openContextPicker = (
     routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
   ) => {
@@ -843,7 +854,15 @@ export function NewTaskDraftScreen(props: {
         </View>
       </View>
 
-      {environmentControl}
+      <View className="flex-row flex-wrap items-center justify-center gap-x-1">
+        {environmentControl}
+        <ComposerInlineControl
+          disabled={isComposerInteractionLocked}
+          icon="clock"
+          label={gt`Continue a session`}
+          onPress={continueSession}
+        />
+      </View>
       {shareUnavailableNotice}
     </View>
   );

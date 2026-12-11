@@ -14089,5 +14089,11 @@
       "plural",
       { "one": [["count"], " em execução"], "other": [["count"], " em execução"] }
     ]
-  ]
+  ],
+  "417773cafadaf7e9": "Continuar uma sessão",
+  "f1d8d1611831a17e": "Pesquisar sessões",
+  "f3df3ef84126e598": "Carregando sessões…",
+  "eda279edfdbb0871": "Nenhuma sessão do Claude Code ou do Codex foi encontrada para este projeto.",
+  "bf4184fbfc3b12a9": "Nenhuma sessão correspondente.",
+  "7b0aa21dde485b57": "Abrir"
 }

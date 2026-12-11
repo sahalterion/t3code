@@ -2490,3 +2490,30 @@ it.effect("Stop reaches the provider while a steer on the same turn is still run
     }).pipe(Effect.provide(layerLive));
   }),
 );
+
+it.effect("release refuses a thread with a turn running unless forced", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const threadId = ThreadId.make("thread:release-running");
+    yield* createWatchingThread(threadId, 3);
+    yield* send(threadId, "go", "start_immediately");
+
+    const refused = yield* Effect.flip(threads.releaseThread({ threadId }));
+    assert.equal(refused._tag, "ThreadManagementThreadBusyError");
+    const forced = yield* threads.releaseThread({ threadId, force: true });
+    assert.include(["released", "killed", "releasing"], forced.outcome);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("release of a thread holding no provider session holds nothing", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const threadId = ThreadId.make("thread:release-idle");
+    yield* createWatchingThread(threadId, 4);
+
+    assert.deepEqual(yield* threads.releaseThread({ threadId }), {
+      outcome: "nothing_held",
+      sharedWithThreadIds: [],
+    });
+  }).pipe(Effect.provide(layerTest)),
+);

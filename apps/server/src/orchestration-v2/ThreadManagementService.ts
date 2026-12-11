@@ -317,6 +317,15 @@ export class ThreadManagementThreadNotInterruptibleError extends Schema.TaggedEr
   }
 }
 
+export class ThreadManagementThreadBusyError extends Schema.TaggedError<ThreadManagementThreadBusyError>()(
+  "ThreadManagementThreadBusyError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return `Thread ${this.threadId} has a turn running. Stop it first, or force the release.`;
+  }
+}
+
 export class ThreadManagementProjectionLoadError extends Schema.TaggedError<ThreadManagementProjectionLoadError>()(
   "ThreadManagementProjectionLoadError",
   {
@@ -559,6 +568,24 @@ export interface ThreadManagementServiceShape {
   readonly forceStopThread: (
     input: OrchestrationV2ForceStopThreadInput,
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
+  /**
+   * Ends the thread's provider sessions as the idle release does, and returns once their
+   * processes have exited or the release wait has passed (`releasing`). Refuses a thread with a turn
+   * running unless `force`, which is Force stop.
+   */
+  readonly releaseThread: (input: {
+    readonly threadId: ThreadId;
+    readonly force?: boolean;
+  }) => Effect.Effect<
+    {
+      readonly outcome: "nothing_held" | OrchestrationV2ForceStopThreadResult["outcome"];
+      readonly sharedWithThreadIds: ReadonlyArray<ThreadId>;
+    },
+    | ThreadManagementFailure
+    | ThreadManagementThreadBusyError
+    | OrchestrationV2ForceStopThreadError
+    | ProviderSessionManager.ProviderSessionManagerV2Error
+  >;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -648,6 +675,8 @@ function latestSteerableRun(
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
+const RELEASE_REASON = "Released by the user";
+const RELEASE_WAIT_MS = 30_000;
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
 const make = Effect.gen(function* () {
@@ -1803,6 +1832,82 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const releaseThread: ThreadManagementServiceShape["releaseThread"] = Effect.fn(
+    "ThreadManagementService.releaseThread",
+  )(function* (input) {
+    const records = yield* orchestrator.getThreadRecords(
+      input.threadId,
+      ["runs", "providerThreads"],
+      { stopRunIds: [] },
+    );
+    if (latestActiveRun(records) !== undefined) {
+      if (input.force !== true) {
+        return yield* new ThreadManagementThreadBusyError({ threadId: input.threadId });
+      }
+      return yield* forceStopThread({ threadId: input.threadId });
+    }
+    const own = records.providerThreads.filter(
+      (providerThread) => providerThread.appThreadId === input.threadId,
+    );
+    const ownProviderThreadIds = own.map((providerThread) => providerThread.id);
+    const throughRunOrdinal = records.runs.reduce((max, run) => Math.max(max, run.ordinal), 0);
+    const sessionIds = new Set(
+      own.flatMap((providerThread) =>
+        providerThread.providerSessionId === null ? [] : [providerThread.providerSessionId],
+      ),
+    );
+    const sharedWith = new Set<ThreadId>();
+    let held = false;
+    let shared = false;
+    let releasing = false;
+    const detach = (providerSessionId: ProviderSessionId) =>
+      sessions.detach({ providerSessionId, threadId: input.threadId, detail: RELEASE_REASON }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.release-detach-failed", {
+            threadId: input.threadId,
+            cause,
+          }),
+        ),
+      );
+    for (const providerSessionId of sessionIds) {
+      if (!(yield* sessions.isLive(providerSessionId))) continue;
+      held = true;
+      const others = yield* sessions.otherWorkingThreads({
+        providerSessionId,
+        threadId: input.threadId,
+      });
+      for (const threadId of others) sharedWith.add(threadId);
+      if (others.length > 0) {
+        shared = true;
+        yield* detach(providerSessionId);
+        continue;
+      }
+      // Teardown outlives a short wait, so it runs on the layer and the caller only waits on it.
+      const fiber = yield* sessions
+        .releaseUnlessBusy({
+          providerSessionId,
+          ownProviderThreadIds,
+          throughRunOrdinal,
+          reason: "manual_shutdown",
+          detail: RELEASE_REASON,
+        })
+        .pipe(Effect.forkIn(layerScope));
+      const released = yield* Fiber.join(fiber).pipe(
+        Effect.timeoutOption(Duration.millis(RELEASE_WAIT_MS)),
+      );
+      if (Option.isNone(released)) {
+        releasing = true;
+      } else if (!released.value) {
+        shared = true;
+        yield* detach(providerSessionId);
+      }
+    }
+    return {
+      outcome: releasing ? "releasing" : shared ? "shared" : held ? "released" : "nothing_held",
+      sharedWithThreadIds: [...sharedWith],
+    } as const;
+  });
+
   const stopWorkflow: ThreadManagementServiceShape["stopWorkflow"] = Effect.fn(
     "ThreadManagementService.stopWorkflow",
   )(
@@ -2214,6 +2319,7 @@ const make = Effect.gen(function* () {
     stopDelegatedTasks,
     stopWorkflow,
     forceStopThread,
+    releaseThread,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

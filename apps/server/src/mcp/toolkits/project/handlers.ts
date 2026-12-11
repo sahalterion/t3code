@@ -27,6 +27,7 @@ import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as AgentSessionImporter from "../../../project/AgentSessionImporter.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -712,6 +713,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       }),
     // A moved thread carries the link that moved it, like a launch.
     "stamped",
+  ),
+  t3_agent_session_import: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const importer = yield* AgentSessionImporter.AgentSessionImporter;
+      return yield* importer
+        .importAgentSession({
+          sessionId: input.sessionId,
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({
+                code:
+                  error._tag === "AgentSessionScanError"
+                    ? "orchestration_error"
+                    : "invalid_request",
+                message: error.message,
+              }),
+          ),
+        );
+    }),
   ),
   t3_project_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {

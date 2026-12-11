@@ -47,6 +47,7 @@ import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
@@ -274,8 +275,9 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       Layer.provide(
         Layer.merge(
           Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
-          Layer.merge(
+          Layer.mergeAll(
             Layer.mock(ThreadImportService.ThreadImportService)({}),
+            Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
             HandoffTestkit.layerUnused,
           ),
         ),
@@ -363,8 +365,9 @@ const makeLaptop = Effect.gen(function* () {
           followUp: (_scope, _environmentId, _request, sent) => Effect.succeed(sent),
         }),
         Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
-        Layer.merge(
+        Layer.mergeAll(
           Layer.mock(ThreadImportService.ThreadImportService)({}),
+          Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
           HandoffTestkit.layerUnused,
         ),
       ),

@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
@@ -71,6 +77,56 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
     return `Project '${this.projectId}' changed directories. Scan for projects again before importing history.`;
   }
 }
+
+export class AgentSessionNotImportedError extends Schema.TaggedError<AgentSessionNotImportedError>()(
+  "AgentSessionNotImportedError",
+  { sessionId: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return `Session '${this.sessionId}' ${this.reason}.`;
+  }
+}
+
+export class AgentSessionInUseError extends Schema.TaggedError<AgentSessionInUseError>()(
+  "AgentSessionInUseError",
+  { sessionId: Schema.String, pid: Schema.Number },
+) {
+  override get message(): string {
+    return `Claude Code is still running this session in another process (pid ${this.pid}). Exit it, then import again.`;
+  }
+}
+
+export const AgentSessionListInput = Schema.Struct({ projectId: ProjectId });
+export type AgentSessionListInput = typeof AgentSessionListInput.Type;
+
+export const AgentSessionListItem = Schema.Struct({
+  provider: Schema.Literals(["claudeAgent", "codex"]),
+  providerInstanceId: ProviderInstanceId,
+  providerSessionId: TrimmedNonEmptyString,
+  title: Schema.String,
+  lastActiveAt: IsoDateTime,
+  /** The linked worktree's branch, or null when the session ran in the project folder. */
+  branch: Schema.NullOr(Schema.String),
+  cwd: TrimmedNonEmptyString,
+  /** The thread that already holds this session, or null until it is imported. */
+  threadId: Schema.NullOr(ThreadId),
+});
+export type AgentSessionListItem = typeof AgentSessionListItem.Type;
+
+export const AgentSessionListResult = Schema.Struct({
+  sessions: Schema.Array(AgentSessionListItem),
+});
+export type AgentSessionListResult = typeof AgentSessionListResult.Type;
+
+export const AgentSessionImportOneInput = Schema.Struct({
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+  providerSessionId: TrimmedNonEmptyString,
+});
+export type AgentSessionImportOneInput = typeof AgentSessionImportOneInput.Type;
+
+export const AgentSessionImportOneResult = Schema.Struct({ threadId: ThreadId });
+export type AgentSessionImportOneResult = typeof AgentSessionImportOneResult.Type;
 
 export const AgentSessionImportResult = Schema.Struct({
   importedCount: NonNegativeInt,

@@ -90,6 +90,7 @@ const MAX_IMPORTED_MESSAGES = 200;
 const MAX_IMPORT_HISTORY_BYTES = 32 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORT_TRANSCRIPTS = 100;
+const MAX_LISTED_TRANSCRIPTS = 200;
 const MAX_IMPORT_RECORDS = 100_000;
 
 /**
@@ -196,6 +197,36 @@ const CODEX_ROLLOUT_ID_PATTERN =
   /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.jsonl(?:\.zst)?$/i;
 // Codex zstd-compresses older rollouts; their byte limits and offsets count decompressed bytes.
 const COMPRESSED_TRANSCRIPT_SUFFIX = ".jsonl.zst";
+const decodeClaudeProcessEntry = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      pid: Schema.Int.check(Schema.isGreaterThan(0)),
+      sessionId: Schema.String,
+      entrypoint: Schema.optionalKey(Schema.String),
+    }),
+  ),
+);
+// Signal 0 only tests that the process exists; EPERM means it exists under another user.
+const isProcessAlive = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (
+        typeof error === "object" && error !== null && "code" in error && error.code === "EPERM"
+      );
+    }
+  });
+const transcriptHasSessionId = (
+  source: AgentSessionSource,
+  filePath: string,
+  sessionId: string,
+) => {
+  if (source === "claudeAgent") return filePath.split(/[\\/]/).pop() === `${sessionId}.jsonl`;
+  const match = CODEX_ROLLOUT_ID_PATTERN.exec(filePath);
+  return (match?.[2] ?? match?.[1])?.toLowerCase() === sessionId.toLowerCase();
+};
 const isCompressedTranscript = (filePath: string) =>
   filePath.endsWith(COMPRESSED_TRANSCRIPT_SUFFIX);
 // Codex records a chat's project only here; moving a chat leaves its rollout cwd unchanged.
@@ -243,6 +274,15 @@ export type AgentSessionRecentThread =
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Skipped" };
 
+export interface AgentSessionLocation {
+  /** A live Claude Code process that has this session open, e.g. a terminal `claude --resume`. */
+  readonly runningProcessId: number | null;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly cwd: string;
+  /** The main checkout when `cwd` is a linked worktree, otherwise `cwd`. */
+  readonly projectRoot: string;
+}
+
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
@@ -250,7 +290,17 @@ export class AgentSessionScanner extends Context.Service<
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
+      /** Only this Claude Code or Codex session, whatever its age. */
+      sessionId?: string,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
+    /** The project's Claude Code and Codex sessions of any age, newest first, up to the list cap. */
+    readonly listThreads: (
+      workspaceRoot: string,
+    ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
+    /** Where a Claude Code or Codex session's transcript lives, across every configured home. */
+    readonly findSession: (
+      sessionId: string,
+    ) => Effect.Effect<Option.Option<AgentSessionLocation>, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
 
@@ -2203,6 +2253,8 @@ export const make = Effect.gen(function* () {
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
+    sessionId: string | undefined,
+    anyAge = false,
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
@@ -2283,17 +2335,27 @@ export const make = Effect.gen(function* () {
       const resolved = path.resolve(expanded);
       if (!(yield* belongsToRoot(resolved))) continue;
 
+      if (
+        (sessionId !== undefined || anyAge) &&
+        candidate.source !== "claudeAgent" &&
+        candidate.source !== "codex"
+      ) {
+        continue;
+      }
       for (const transcript of candidate.transcripts) {
-        if (
-          transcript.mtimeMs === null ||
-          transcript.mtimeMs < cutoffMs ||
-          transcript.mtimeMs > nowMs
+        if (sessionId !== undefined) {
+          if (!transcriptHasSessionId(candidate.source, transcript.filePath, sessionId)) continue;
+        } else if (
+          !anyAge &&
+          (transcript.mtimeMs === null ||
+            transcript.mtimeMs < cutoffMs ||
+            transcript.mtimeMs > nowMs)
         ) {
           continue;
         }
         eligibleTranscripts.push({
           candidate,
-          transcript: { ...transcript, mtimeMs: transcript.mtimeMs },
+          transcript: { ...transcript, mtimeMs: transcript.mtimeMs ?? nowMs },
         });
       }
     }
@@ -2313,7 +2375,7 @@ export const make = Effect.gen(function* () {
     const codexThreadNamesByHome = new Map<string, ReadonlyMap<string, string>>();
     let bytesRemaining = MAX_IMPORT_BYTES;
     const decompressionBudget = { bytesRemaining: MAX_IMPORT_BYTES };
-    let transcriptsRemaining = MAX_IMPORT_TRANSCRIPTS;
+    let transcriptsRemaining = anyAge ? MAX_LISTED_TRANSCRIPTS : MAX_IMPORT_TRANSCRIPTS;
     const codexRolloutPaths = new Map<ProviderInstanceId, ReadonlyMap<string, string>>();
     const codexArchivedRolloutPaths = new Map<string, ReadonlyMap<string, string>>();
     const indexCodexRollouts = (filePaths: ReadonlyArray<string>) =>
@@ -2528,12 +2590,69 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const findSession: AgentSessionScanner["Service"]["findSession"] = Effect.fn(
+    "AgentSessionScanner.findSession",
+  )(function* (sessionId) {
+    if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
+      cachedCandidates = yield* collectCandidates();
+    }
+    const found = cachedCandidates.candidates
+      .flatMap((candidate) =>
+        candidate.source !== "claudeAgent" && candidate.source !== "codex"
+          ? []
+          : candidate.transcripts.flatMap((transcript) =>
+              transcriptHasSessionId(candidate.source, transcript.filePath, sessionId)
+                ? [{ candidate, transcript }]
+                : [],
+            ),
+      )
+      .sort((left, right) => (right.transcript.mtimeMs ?? 0) - (left.transcript.mtimeMs ?? 0))[0];
+    if (found === undefined) return Option.none();
+    const expanded = expandHomePath(found.candidate.cwd.trim(), homeDir);
+    if (!path.isAbsolute(expanded)) return Option.none();
+    const cwd = path.resolve(expanded);
+    if (isExcludedProjectPath(cwd)) return Option.none();
+    const project = (yield* resolveDirectoryProjects([cwd])).get(cwd) ?? null;
+    // Claude Code lists each running process in `<home>/sessions/<pid>.json`.
+    let runningProcessId: number | null = null;
+    if (found.candidate.source === "claudeAgent") {
+      const sessionsDir = path.join(found.candidate.homePath, "sessions");
+      for (const entry of yield* listDirectory(sessionsDir)) {
+        if (!entry.endsWith(".json")) continue;
+        const contents = yield* fileSystem
+          .readFileString(path.join(sessionsDir, entry))
+          .pipe(Effect.orElseSucceed(() => ""));
+        const info = decodeClaudeProcessEntry(contents);
+        if (
+          Option.isSome(info) &&
+          info.value.sessionId === sessionId &&
+          // T3 Code's own process for a thread is not another program; releasing the thread ends it.
+          info.value.entrypoint !== "t3-code" &&
+          (yield* isProcessAlive(info.value.pid))
+        ) {
+          runningProcessId = info.value.pid;
+          break;
+        }
+      }
+    }
+    return Option.some({
+      runningProcessId,
+      providerInstanceId: found.candidate.providerInstanceId,
+      cwd,
+      projectRoot: project?.path ?? cwd,
+    });
+  });
+
   const recentThreads: AgentSessionScanner["Service"]["recentThreads"] = (
     workspaceRoot,
     completedSources = [],
-  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
+    sessionId,
+  ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, sessionId));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  const listThreads: AgentSessionScanner["Service"]["listThreads"] = (workspaceRoot) =>
+    Stream.unwrap(prepareRecentThreads(workspaceRoot, [], undefined, true));
+
+  return AgentSessionScanner.of({ scan, recentThreads, listThreads, findSession });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

@@ -13882,5 +13882,11 @@
   ],
   "7a101aceb8045610": [
     ["count", "plural", { "one": [["count"], " running"], "other": [["count"], " running"] }]
-  ]
+  ],
+  "417773cafadaf7e9": "Continue a session",
+  "f1d8d1611831a17e": "Search sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "eda279edfdbb0871": "No Claude Code or Codex sessions found for this project.",
+  "bf4184fbfc3b12a9": "No matching sessions.",
+  "7b0aa21dde485b57": "Open"
 }

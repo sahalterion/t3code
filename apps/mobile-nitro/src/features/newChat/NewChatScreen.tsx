@@ -225,6 +225,15 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     dismissKeyboard();
     navigation.push(screen, undefined);
   };
+  const continueSession = () => {
+    if (environmentId === null || project === null) return;
+    dismissKeyboard();
+    navigation.push("NewChatContinueSession", {
+      environmentId,
+      projectId: project.id,
+      projectTitle: project.title,
+    });
+  };
   const chooseProject = () => openPicker("NewChatProject");
   const chooseEnvironment = () => openPicker("NewChatEnvironment");
   const openFiles = () => {
@@ -523,7 +532,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                 <Text {...headingText}>{headingAfter}</Text>
               </View>
             </View>
-            {environmentControl}
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              {environmentControl}
+              <InlineControl
+                icon="clock"
+                label={m(msg("Continue a session"))}
+                onPress={continueSession}
+              />
+            </View>
           </View>
         )}
         <View layout={{ flexGrow: 2 }} />

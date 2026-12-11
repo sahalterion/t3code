@@ -38,6 +38,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as AgentSessionImporter from "../../../project/AgentSessionImporter.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -220,9 +221,29 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
+const AgentSessionImportTool = Tool.make("t3_agent_session_import", {
+  ...shared,
+  description:
+    "Continue a Claude Code or Codex session started outside T3 Code, such as in a terminal, as a thread here. The thread resumes that session natively. It must have run in the project's folder or one of its worktrees. Omit `projectId` to find the project from where the session ran, registering its folder when no project has it. Importing it again returns the same thread.",
+  parameters: Schema.Struct({
+    projectId: Schema.optional(ProjectId),
+    sessionId: TrimmedNonEmptyString.annotate({
+      description:
+        "The Claude Code or Codex session id, as `claude --resume` or `codex resume` takes it.",
+    }),
+  }),
+  success: Schema.Struct({ threadId: ThreadId, projectId: ProjectId }),
+  dependencies: [...shared.dependencies, AgentSessionImporter.AgentSessionImporter],
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  // Only the `t3` command line is offered this; agents are not.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.threadCliOnly);
+
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ThreadImportTool,
+  AgentSessionImportTool,
   ProjectListTool,
   ProjectReadTool,
   ProjectCreateTool,

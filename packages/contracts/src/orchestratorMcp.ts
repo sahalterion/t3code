@@ -715,6 +715,26 @@ export const OrchestratorMcpThreadForceStopInput = Schema.Struct({
 });
 export type OrchestratorMcpThreadForceStopInput = typeof OrchestratorMcpThreadForceStopInput.Type;
 
+export const OrchestratorMcpThreadReleaseInput = Schema.Struct({
+  threadId: ThreadId,
+  force: Schema.optional(
+    Schema.Boolean.annotate({ description: "Also stop a running turn, like Force stop." }),
+  ),
+});
+export type OrchestratorMcpThreadReleaseInput = typeof OrchestratorMcpThreadReleaseInput.Type;
+
+export const OrchestratorMcpThreadReleaseResult = Schema.Struct({
+  /**
+   * `released`: the provider process has exited. `nothing_held`: no provider process was running
+   * for the thread. `releasing`: it was still exiting when the wait ended. `shared`: the
+   * process also works for `sharedWithThreadIds`, so only this thread let go of it. `killed`:
+   * a forced stop killed the thread's own agent processes.
+   */
+  outcome: Schema.Literals(["released", "nothing_held", "releasing", "shared", "killed"]),
+  sharedWithThreadIds: Schema.Array(ThreadId),
+});
+export type OrchestratorMcpThreadReleaseResult = typeof OrchestratorMcpThreadReleaseResult.Type;
+
 export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   search: Schema.optional(

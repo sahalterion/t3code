@@ -1,4 +1,5 @@
 import { WS_METHODS } from "@t3tools/contracts";
+import { createAgentSessionPickerAtoms } from "@t3tools/client-runtime/state/agentSessions";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -17,3 +18,5 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:agent-sessions:import",
   tag: WS_METHODS.agentSessionsImport,
 });
+
+export const agentSessionsEnvironment = createAgentSessionPickerAtoms(connectionAtomRuntime);

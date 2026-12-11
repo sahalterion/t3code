@@ -3,6 +3,7 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadReleaseResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
@@ -33,6 +34,7 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -285,7 +287,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     const session = yield* mcpToolSession({
       endpoint: new URL("/mcp", origin).href,
       authorization: `Bearer ${issued.token}`,
-      clientName: "t3-thread-cli",
+      clientName: McpInvocationContext.THREAD_CLI_CLIENT_NAME,
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
     return yield* run(makeThreadTools(session, origin));
   }).pipe(
@@ -1266,6 +1268,89 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const AgentSessionImportResult = Schema.Struct({ threadId: ThreadId, projectId: ProjectId });
+
+const threadImportCommand = Command.make("import", {
+  ...projectLocationFlags,
+  session: Argument.String("session").pipe(
+    Argument.withDescription("Claude Code or Codex session id."),
+  ),
+  project: Flag.String("project").pipe(
+    Flag.withDescription(
+      "Project id or a path inside the project to import into. Without it the project is found from where the session ran, and its folder is added when no project has it.",
+    ),
+    Flag.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Continue a Claude Code or Codex session as a thread and print its id."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.thread.import")(function* (tools) {
+        const project = Option.isSome(flags.project)
+          ? yield* resolveProject(tools, flags.project.value)
+          : undefined;
+        const imported = yield* tools.call(
+          "t3_agent_session_import",
+          {
+            sessionId: flags.session,
+            ...(project === undefined ? {} : { projectId: project.id }),
+          },
+          AgentSessionImportResult,
+        );
+        yield* flags.json ? printJson(imported) : Console.log(imported.threadId);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
+const threadReleaseCommand = Command.make("release", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  force: Flag.Boolean("force").pipe(
+    Flag.withDescription("Also stop a running turn, like Force stop in the app."),
+    Flag.withDefault(false),
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "End a thread's provider session and wait until its process has exited, so another program can take the session over.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.release")(function* (tools) {
+          const released = yield* tools.call(
+            "t3_thread_release",
+            {
+              threadId,
+              ...(flags.force ? { force: true } : {}),
+            },
+            OrchestratorMcpThreadReleaseResult,
+          );
+          if (released.outcome === "releasing") {
+            return yield* new ThreadUsageError({
+              detail: `Thread ${threadId} is still shutting down its provider process. Try again shortly.`,
+            });
+          }
+          yield* flags.json
+            ? printJson(released)
+            : Console.log(
+                released.outcome === "nothing_held"
+                  ? `Thread ${threadId} held no provider process.`
+                  : released.outcome === "shared"
+                    ? `Thread ${threadId} let go of a provider process that other threads still use.`
+                    : `Released thread ${threadId}.`,
+              );
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1273,5 +1358,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadImportCommand,
+    threadReleaseCommand,
   ]),
 );

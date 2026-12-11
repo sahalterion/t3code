@@ -95,6 +95,7 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
+  type ProviderDriverKind,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import {
@@ -791,6 +792,13 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  /** A thread other than exceptThreadId whose provider thread holds this native session. */
+  readonly findNativeThreadOwner: (input: {
+    readonly driver: ProviderDriverKind;
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly nativeId: string;
+    readonly exceptThreadId: ThreadId;
+  }) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
   /** The thread whose current guest share has this id. Scans thread rows; only redeem uses it. */
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
@@ -7221,6 +7229,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ),
     );
 
+    const findNativeThreadOwner: ProjectionStoreV2Shape["findNativeThreadOwner"] = Effect.fn(
+      "ProjectionStore.findNativeThreadOwner",
+    )((input) =>
+      sql<{ readonly thread_id: string }>`
+        SELECT thread_id FROM orchestration_v2_projection_provider_threads
+        WHERE driver = ${input.driver}
+          AND provider_instance_id = ${input.providerInstanceId}
+          AND thread_id IS NOT ${input.exceptThreadId}
+          AND json_extract(payload_json, '$.nativeThreadRef.nativeId') = ${input.nativeId}
+        LIMIT 1
+      `.pipe(
+        Effect.map((rows) => (rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id))),
+        Effect.mapError(
+          (cause) => new ProjectionStoreReadError({ threadId: input.exceptThreadId, cause }),
+        ),
+      ),
+    );
+
     const requireThread = Effect.fn("ProjectionStore.requireThread")(function* (
       threadId: ThreadId,
     ) {
@@ -12240,6 +12266,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),
       getThreadShell: readOnReader(getThreadShell),
       hasProviderThread: readOnReader(hasProviderThread),
+      findNativeThreadOwner: readOnReader(findNativeThreadOwner),
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),

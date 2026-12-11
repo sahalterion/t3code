@@ -244,6 +244,17 @@ export const hiddenFromThreads = (): boolean => {
   return scope?.thread === undefined;
 };
 
+/** The `clientInfo.name` the `t3` command line sends when it opens its MCP session. */
+export const THREAD_CLI_CLIENT_NAME = "t3-thread-cli";
+
+/**
+ * `McpSchema.EnabledWhen` for tools only the `t3` command line is offered: no agent thread and
+ * no other outside client lists or calls them.
+ */
+export const threadCliOnly = (client: {
+  readonly clientInfo?: { readonly name: string } | undefined;
+}): boolean => client.clientInfo?.name === THREAD_CLI_CLIENT_NAME && hiddenFromThreads();
+
 /**
  * `McpSchema.EnabledWhen` for tools one environment calls on another over a link, which no agent
  * and no other outside client is offered. Discovery only: the handler refuses the call too.

@@ -1546,6 +1546,211 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("finds one Claude session by id, however old, and only that one", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-by-id-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-by-id-codex-");
+        const workspace = yield* makeTempDir("t3code-by-id-workspace-");
+        const oldId = "0f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const recentId = "1f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [sessionId, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-by-id", `${sessionId}.jsonl`),
+            contents: [
+              { type: "user", cwd: workspace, sessionId, message: { role: "user", content: "Hi" } },
+              { type: "assistant", sessionId, message: { role: "assistant", content: "Hello" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const ids = (sessionId?: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            const outcomes = yield* Stream.runCollect(
+              scanner.recentThreads(workspace, [], sessionId),
+            );
+            return outcomes.flatMap((outcome) =>
+              outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+            );
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        expect(yield* ids()).toEqual([recentId]);
+        expect(yield* ids(oldId)).toEqual([oldId]);
+      }),
+    );
+
+    it.effect("lists a project's sessions of any age, newest first", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-list-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-list-codex-");
+        const workspace = yield* makeTempDir("t3code-list-workspace-");
+        const oldId = "0f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const recentId = "1f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [sessionId, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-list", `${sessionId}.jsonl`),
+            contents: [
+              { type: "user", cwd: workspace, sessionId, message: { role: "user", content: "Hi" } },
+              { type: "assistant", sessionId, message: { role: "assistant", content: "Hello" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner.pipe(
+          Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
+        );
+        const outcomes = yield* Stream.runCollect(scanner.listThreads(workspace));
+        expect(
+          outcomes.flatMap((outcome) =>
+            outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+          ),
+        ).toEqual([recentId, oldId]);
+      }),
+    );
+
+    it.effect("finds one Codex rollout by id, however old", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-codex-by-id-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-by-id-codex-");
+        const workspace = yield* makeTempDir("t3code-codex-by-id-workspace-");
+        const oldId = "019a5f00-0000-7000-8000-0000000000aa";
+        const recentId = "019a5f00-0000-7000-8000-0000000000bb";
+        for (const [id, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(
+              codexHomePath,
+              "sessions",
+              "2026",
+              "06",
+              "01",
+              `rollout-2026-06-01T10-00-00-${id}.jsonl`,
+            ),
+            contents: [
+              encodeTranscriptRecord({ type: "session_meta", payload: { id, cwd: workspace } }),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                timestamp: "2026-06-01T10:00:00.000Z",
+                payload: { type: "user_message", message: "Hi" },
+              }),
+            ].join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const ids = (sessionId?: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            const outcomes = yield* Stream.runCollect(
+              scanner.recentThreads(workspace, [], sessionId),
+            );
+            return outcomes.flatMap((outcome) =>
+              outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+            );
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        expect(yield* ids()).toEqual([recentId]);
+        expect(yield* ids(oldId)).toEqual([oldId]);
+      }),
+    );
+
+    it.effect("locates a session by id and names the main checkout of its linked worktree", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-find-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-find-codex-");
+        const repo = yield* makeTempDir("t3code-find-repo-");
+        const plain = yield* makeTempDir("t3code-find-plain-");
+        const worktree = path.join(repo, ".claude", "worktrees", "feature");
+        yield* Effect.sync(() => {
+          const git = (...args: string[]) =>
+            NodeChildProcess.execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+          git("init");
+          git(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Initial commit",
+          );
+          git("worktree", "add", "-b", "feature", worktree);
+        });
+        const inWorktree = "2f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const inPlain = "3f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [cwd, sessionId] of [
+          [worktree, inWorktree],
+          [plain, inPlain],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-find", `${sessionId}.jsonl`),
+            contents: encodeTranscriptRecord({
+              type: "user",
+              cwd,
+              sessionId,
+              message: { role: "user", content: "Hi" },
+            }),
+            mtimeMs: nowMs - 60 * 60 * 1000,
+          });
+        }
+        // Claude Code lists each running process; a stale entry whose process is gone is ignored.
+        const claudeProcess = (pid: number, sessionId: string, entrypoint = "cli") =>
+          writeTranscript({
+            filePath: path.join(claudeHomePath, "sessions", `${pid}.json`),
+            contents: JSON.stringify({ pid, sessionId, cwd: plain, entrypoint }),
+            mtimeMs: nowMs,
+          });
+        yield* claudeProcess(process.pid, inPlain);
+        yield* claudeProcess(4_194_304, inWorktree);
+        // T3 Code's own process for a thread does not count.
+        yield* claudeProcess(process.ppid, inWorktree, "t3-code");
+        const find = (sessionId: string) =>
+          Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            return Option.getOrUndefined(yield* scanner.findSession(sessionId));
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        const fileSystem = yield* FileSystem.FileSystem;
+        expect(yield* find(inWorktree)).toMatchObject({
+          cwd: worktree,
+          projectRoot: yield* fileSystem.realPath(repo),
+        });
+        expect(yield* find(inWorktree)).toMatchObject({ runningProcessId: null });
+        expect(yield* find(inPlain)).toMatchObject({
+          cwd: plain,
+          projectRoot: plain,
+          runningProcessId: process.pid,
+        });
+        expect(yield* find("4f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f")).toBeUndefined();
+      }),
+    );
+
     it.effect("repeated imports reach older transcripts behind already-imported ones", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

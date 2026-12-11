@@ -28,6 +28,8 @@ import {
   OrchestratorMcpTaskStatusInput,
   OrchestrationV2ForceStopThreadResult,
   OrchestratorMcpThreadForceStopInput,
+  OrchestratorMcpThreadReleaseInput,
+  OrchestratorMcpThreadReleaseResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadListInput,
@@ -341,6 +343,19 @@ const ThreadForceStopTool = Tool.make("t3_thread_force_stop", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
+const ThreadReleaseTool = Tool.make("t3_thread_release", {
+  description:
+    "End a thread's provider session and wait for its agent process to exit, so another program can take the session over. Refuses while a turn runs unless `force`.",
+  parameters: OrchestratorMcpThreadReleaseInput,
+  success: OrchestratorMcpThreadReleaseResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Release a T3 thread's provider session")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.threadCliOnly);
+
 const ThreadHandoffTool = Tool.make("t3_thread_handoff", {
   description:
     "Move THIS thread with its code and edits. Call this even if the destination is unlinked or unknown: the move card handles linking. Stop at a safe point when the user is leaving. `environmentId` suggests a machine. Call this instead of asking in chat, then end your turn. Put remaining work in `continuationPrompt`.",
@@ -416,6 +431,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadWaitTool,
   ThreadInterruptTool,
   ThreadForceStopTool,
+  ThreadReleaseTool,
   EnvironmentLinksTool,
   EnvironmentLinkTool,
   EnvironmentUnlinkTool,
