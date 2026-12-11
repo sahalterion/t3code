@@ -235,6 +235,7 @@ const makeImporter = Effect.fn(function* (
       Layer.provide(
         Layer.mergeAll(
           sinkLayer,
+          Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
           settings,
           Layer.succeed(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
           Layer.succeed(
@@ -1231,5 +1232,21 @@ describe("project session list and single import", () => {
       });
       expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${claudeId}`);
     }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect(
+    "lists a session a native thread owns with that thread and omits one whose owner is deleted",
+    () =>
+      Effect.gen(function* () {
+        const owned = candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent");
+        const orphan = candidate(CODEX_MODEL_SELECTION, "deleted-owner-session");
+        const ownerId = yield* seedOwner(owned);
+        yield* seedOwner(orphan, "deleted");
+        const importer = yield* makeImporter([owned, orphan]);
+        const sessions = yield* importer.listAgentSessions(projectId);
+        expect(sessions.map((session) => [session.providerSessionId, session.threadId])).toEqual([
+          [claudeId, ownerId],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(persistence)),
   );
 });

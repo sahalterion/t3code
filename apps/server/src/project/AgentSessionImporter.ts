@@ -150,6 +150,7 @@ function historyTruncatedEvent(input: {
 const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectService.ProjectService;
   const eventSink = yield* EventSink.EventSinkV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -642,6 +643,37 @@ const make = Effect.gen(function* () {
         `import:${source.providerInstanceId}:${source.providerSessionId}`,
       );
       const existing = yield* Effect.option(orchestrator.getThreadRecords(importedId, []));
+      const importedLive =
+        Option.isSome(existing) &&
+        existing.value.thread.projectId === projectId &&
+        existing.value.thread.deletedAt === null;
+      // A native thread owning the session blocks its import, so the picker opens that thread.
+      let ownerId: ThreadId | null = null;
+      if (!importedLive) {
+        ownerId = yield* projectionStore
+          .findNativeThreadOwner({
+            driver: ProviderDriverKind.make(thread.source),
+            providerInstanceId: source.providerInstanceId,
+            nativeId: source.providerSessionId,
+            exceptThreadId: importedId,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+            ),
+          );
+        if (ownerId !== null) {
+          const owner = yield* Effect.option(orchestrator.getThreadRecords(ownerId, []));
+          // An owner in another project or already deleted cannot be opened or imported over.
+          if (
+            Option.isNone(owner) ||
+            owner.value.thread.projectId !== projectId ||
+            owner.value.thread.deletedAt !== null
+          ) {
+            continue;
+          }
+        }
+      }
       sessions.push({
         provider: thread.source,
         providerInstanceId: source.providerInstanceId,
@@ -650,12 +682,7 @@ const make = Effect.gen(function* () {
         lastActiveAt: thread.updatedAt,
         branch: worktree?.branch ?? null,
         cwd: worktree?.path ?? project.workspaceRoot,
-        threadId:
-          Option.isSome(existing) &&
-          existing.value.thread.projectId === projectId &&
-          existing.value.thread.deletedAt === null
-            ? importedId
-            : null,
+        threadId: importedLive ? importedId : ownerId,
       });
     }
     return sessions;
