@@ -90,6 +90,7 @@ const MAX_IMPORTED_MESSAGES = 200;
 const MAX_IMPORT_HISTORY_BYTES = 32 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_IMPORT_TRANSCRIPTS = 100;
+const MAX_LISTED_TRANSCRIPTS = 200;
 const MAX_IMPORT_RECORDS = 100_000;
 
 /**
@@ -293,6 +294,10 @@ export class AgentSessionScanner extends Context.Service<
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
       /** Only this Claude Code or Codex session, whatever its age. */
       sessionId?: string,
+    ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
+    /** The project's Claude Code and Codex sessions of any age, newest first, up to the list cap. */
+    readonly listThreads: (
+      workspaceRoot: string,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
     /** Where a Claude Code or Codex session's transcript lives, across every configured home. */
     readonly findSession: (
@@ -2251,6 +2256,7 @@ export const make = Effect.gen(function* () {
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
     sessionId: string | undefined,
+    anyAge = false,
   ) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
@@ -2332,7 +2338,7 @@ export const make = Effect.gen(function* () {
       if (!(yield* belongsToRoot(resolved))) continue;
 
       if (
-        sessionId !== undefined &&
+        (sessionId !== undefined || anyAge) &&
         candidate.source !== "claudeAgent" &&
         candidate.source !== "codex"
       ) {
@@ -2342,9 +2348,10 @@ export const make = Effect.gen(function* () {
         if (sessionId !== undefined) {
           if (!transcriptHasSessionId(candidate.source, transcript.filePath, sessionId)) continue;
         } else if (
-          transcript.mtimeMs === null ||
-          transcript.mtimeMs < cutoffMs ||
-          transcript.mtimeMs > nowMs
+          !anyAge &&
+          (transcript.mtimeMs === null ||
+            transcript.mtimeMs < cutoffMs ||
+            transcript.mtimeMs > nowMs)
         ) {
           continue;
         }
@@ -2370,7 +2377,7 @@ export const make = Effect.gen(function* () {
     const codexThreadNamesByHome = new Map<string, ReadonlyMap<string, string>>();
     let bytesRemaining = MAX_IMPORT_BYTES;
     const decompressionBudget = { bytesRemaining: MAX_IMPORT_BYTES };
-    let transcriptsRemaining = MAX_IMPORT_TRANSCRIPTS;
+    let transcriptsRemaining = anyAge ? MAX_LISTED_TRANSCRIPTS : MAX_IMPORT_TRANSCRIPTS;
     const codexRolloutPaths = new Map<ProviderInstanceId, ReadonlyMap<string, string>>();
     const codexArchivedRolloutPaths = new Map<string, ReadonlyMap<string, string>>();
     const indexCodexRollouts = (filePaths: ReadonlyArray<string>) =>
@@ -2646,7 +2653,10 @@ export const make = Effect.gen(function* () {
     sessionId,
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources, sessionId));
 
-  return AgentSessionScanner.of({ scan, recentThreads, findSession });
+  const listThreads: AgentSessionScanner["Service"]["listThreads"] = (workspaceRoot) =>
+    Stream.unwrap(prepareRecentThreads(workspaceRoot, [], undefined, true));
+
+  return AgentSessionScanner.of({ scan, recentThreads, listThreads, findSession });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

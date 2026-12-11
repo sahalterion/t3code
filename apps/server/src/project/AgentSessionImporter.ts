@@ -6,6 +6,8 @@ import {
   isRuntimeModeAbove,
   AgentSessionImportProjectChangedError,
   AgentSessionImportProjectNotFoundError,
+  AgentSessionInUseError,
+  AgentSessionNotImportedError,
   AgentSessionScanError,
   AgentSessionSource,
   CommandId,
@@ -16,6 +18,8 @@ import {
   TurnItemId,
   type AgentSessionImportInput,
   type AgentSessionImportResult,
+  type AgentSessionListItem,
+  type ProviderInstanceId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -82,24 +86,6 @@ class AgentSessionThreadModifiedError extends Schema.TaggedError<AgentSessionThr
 ) {
   override get message(): string {
     return `Imported thread '${this.threadId}' already contains non-imported activity.`;
-  }
-}
-
-export class AgentSessionNotImportedError extends Schema.TaggedError<AgentSessionNotImportedError>()(
-  "AgentSessionNotImportedError",
-  { sessionId: Schema.String, reason: Schema.String },
-) {
-  override get message(): string {
-    return `Session '${this.sessionId}' ${this.reason}.`;
-  }
-}
-
-export class AgentSessionInUseError extends Schema.TaggedError<AgentSessionInUseError>()(
-  "AgentSessionInUseError",
-  { sessionId: Schema.String, pid: Schema.Number },
-) {
-  override get message(): string {
-    return `Claude Code is still running this session in another process (pid ${this.pid}). Exit it, then import again.`;
   }
 }
 
@@ -594,6 +580,7 @@ const make = Effect.gen(function* () {
   const importAgentSession = Effect.fn("importAgentSessionV2")(function* (input: {
     readonly projectId?: ProjectId;
     readonly sessionId: string;
+    readonly providerInstanceId?: ProviderInstanceId;
   }) {
     if (!CLAUDE_SESSION_ID_PATTERN.test(input.sessionId)) {
       return yield* new AgentSessionNotImportedError({
@@ -622,7 +609,56 @@ const make = Effect.gen(function* () {
           "was not found in this project's Claude Code or Codex transcripts, could not be read, or already belongs to another thread",
       });
     }
+    if (
+      input.providerInstanceId !== undefined &&
+      threadId !== ThreadId.make(`import:${input.providerInstanceId}:${input.sessionId}`)
+    ) {
+      return yield* new AgentSessionNotImportedError({
+        sessionId: input.sessionId,
+        reason: `was not found for provider instance '${input.providerInstanceId}'`,
+      });
+    }
     return { threadId, projectId };
+  });
+
+  /** The project's sessions of any age, newest first, each with the thread already holding it. */
+  const listAgentSessions = Effect.fn("listAgentSessionsV2")(function* (projectId: ProjectId) {
+    const project = yield* projects.getById(projectId).pipe(
+      Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(new AgentSessionImportProjectNotFoundError({ projectId })),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    const outcomes = yield* Stream.runCollect(scanner.listThreads(project.workspaceRoot));
+    const sessions: Array<AgentSessionListItem> = [];
+    for (const outcome of outcomes) {
+      if (outcome._tag !== "Importable") continue;
+      const { thread, source, worktree } = outcome;
+      if (thread.source === "pi") continue;
+      const importedId = ThreadId.make(
+        `import:${source.providerInstanceId}:${source.providerSessionId}`,
+      );
+      const existing = yield* Effect.option(orchestrator.getThreadRecords(importedId, []));
+      sessions.push({
+        provider: thread.source,
+        providerInstanceId: source.providerInstanceId,
+        providerSessionId: source.providerSessionId,
+        title: thread.title,
+        lastActiveAt: thread.updatedAt,
+        branch: worktree?.branch ?? null,
+        cwd: worktree?.path ?? project.workspaceRoot,
+        threadId:
+          Option.isSome(existing) &&
+          existing.value.thread.projectId === projectId &&
+          existing.value.thread.deletedAt === null
+            ? importedId
+            : null,
+      });
+    }
+    return sessions;
   });
 
   /**
@@ -723,7 +759,7 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importAgentSession, importNativeHistory };
+  return { importRecentAgentThreads, importAgentSession, listAgentSessions, importNativeHistory };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

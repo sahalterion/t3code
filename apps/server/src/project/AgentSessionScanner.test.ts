@@ -1587,6 +1587,43 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("lists a project's sessions of any age, newest first", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-list-claude-");
+        const codexHomePath = yield* makeTempDir("t3code-list-codex-");
+        const workspace = yield* makeTempDir("t3code-list-workspace-");
+        const oldId = "0f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        const recentId = "1f7f1c3e-2a6b-4c1d-9e8f-1a2b3c4d5e6f";
+        for (const [sessionId, ageMs] of [
+          [oldId, 60 * 24 * 60 * 60 * 1000],
+          [recentId, 60 * 60 * 1000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-list", `${sessionId}.jsonl`),
+            contents: [
+              { type: "user", cwd: workspace, sessionId, message: { role: "user", content: "Hi" } },
+              { type: "assistant", sessionId, message: { role: "assistant", content: "Hello" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n"),
+            mtimeMs: nowMs - ageMs,
+          });
+        }
+        const scanner = yield* AgentSessionScanner.AgentSessionScanner.pipe(
+          Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
+        );
+        const outcomes = yield* Stream.runCollect(scanner.listThreads(workspace));
+        expect(
+          outcomes.flatMap((outcome) =>
+            outcome._tag === "Importable" ? [outcome.thread.providerSessionId] : [],
+          ),
+        ).toEqual([recentId, oldId]);
+      }),
+    );
+
     it.effect("finds one Codex rollout by id, however old", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

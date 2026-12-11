@@ -248,6 +248,7 @@ const makeImporter = Effect.fn(function* (
           realScan === undefined
             ? Layer.mock(AgentSessionScanner.AgentSessionScanner)({
                 recentThreads: () => Stream.fromIterable(candidates),
+                listThreads: () => Stream.fromIterable(candidates),
                 findSession: () => Effect.succeed(Option.fromUndefinedOr(lookup?.location)),
               })
             : Layer.succeed(AgentSessionScanner.AgentSessionScanner, realScan.scanner),
@@ -322,6 +323,7 @@ const makeImporter = Effect.fn(function* (
     run: importer.importRecentAgentThreads({ projectId }),
     importNativeHistory: importer.importNativeHistory,
     importAgentSession: importer.importAgentSession,
+    listAgentSessions: importer.listAgentSessions,
     published,
   };
 });
@@ -1145,6 +1147,89 @@ describe("import by session id without a project", () => {
       const importer = yield* makeImporter([]);
       const error = yield* Effect.flip(importer.importAgentSession({ sessionId }));
       expect(error._tag).toBe("AgentSessionNotImportedError");
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+});
+
+describe("project session list and single import", () => {
+  const claudeId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
+  const location = {
+    provider: "claudeAgent" as const,
+    providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+    cwd: "/workspace/project",
+    filePath: `/claude/${claudeId}.jsonl`,
+    projectRoot: "/workspace/project",
+    runningProcessId: null,
+  };
+
+  it.effect(
+    "lists worktree sessions with their branch and marks imported ones with their thread",
+    () =>
+      Effect.gen(function* () {
+        const inRoot = candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent");
+        const inWorktree = {
+          ...candidate(CODEX_MODEL_SELECTION, "worktree-session"),
+          worktree: { path: "/workspace/project/.claude/worktrees/feat", branch: "feat" },
+        };
+        const importing = yield* makeImporter(
+          [inRoot],
+          Effect.void,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            location,
+            registeredRoots: ["/workspace/project"],
+            bootstrapped: [],
+          },
+        );
+        const { threadId } = yield* importing.importAgentSession({
+          sessionId: claudeId,
+          projectId,
+        });
+        const importer = yield* makeImporter([inRoot, inWorktree]);
+
+        const sessions = yield* importer.listAgentSessions(projectId);
+        expect(
+          sessions.map((session) => [
+            session.providerSessionId,
+            session.branch,
+            session.cwd,
+            session.threadId,
+          ]),
+        ).toEqual([
+          [claudeId, null, "/workspace/project", threadId],
+          ["worktree-session", "feat", "/workspace/project/.claude/worktrees/feat", null],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(persistence)),
+  );
+
+  it.effect("imports one session of the named provider instance and refuses another instance", () =>
+    Effect.gen(function* () {
+      const importer = yield* makeImporter(
+        [candidate(CLAUDE_MODEL_SELECTION, claudeId, "claudeAgent")],
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { location, registeredRoots: ["/workspace/project"], bootstrapped: [] },
+      );
+      const wrong = yield* Effect.flip(
+        importer.importAgentSession({
+          sessionId: claudeId,
+          projectId,
+          providerInstanceId: ProviderInstanceId.make("other-instance"),
+        }),
+      );
+      expect(wrong._tag).toBe("AgentSessionNotImportedError");
+      const result = yield* importer.importAgentSession({
+        sessionId: claudeId,
+        projectId,
+        providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+      });
+      expect(result.threadId).toBe(`import:${CLAUDE_MODEL_SELECTION.instanceId}:${claudeId}`);
     }).pipe(Effect.scoped, Effect.provide(persistence)),
   );
 });
