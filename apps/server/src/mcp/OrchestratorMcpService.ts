@@ -4258,7 +4258,6 @@ const make = Effect.gen(function* () {
         .releaseThread({
           threadId: input.threadId,
           ...(input.force === undefined ? {} : { force: input.force }),
-          ...(input.timeoutSeconds === undefined ? {} : { timeoutMs: input.timeoutSeconds * 1000 }),
         })
         .pipe(
           Effect.provideService(DispatchModeLimit, limits),

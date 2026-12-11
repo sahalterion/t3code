@@ -3,6 +3,7 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadReleaseResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
@@ -1304,18 +1305,9 @@ const threadImportCommand = Command.make("import", {
   ),
 );
 
-const ThreadReleaseResult = Schema.Struct({
-  outcome: Schema.Literals(["released", "nothing_held", "releasing", "shared", "killed"]),
-  sharedWithThreadIds: Schema.Array(ThreadId),
-});
-
 const threadReleaseCommand = Command.make("release", {
   ...projectLocationFlags,
   thread: threadArgument,
-  timeout: Flag.Int("timeout").pipe(
-    Flag.withDescription("Seconds to wait for the provider process to exit."),
-    Flag.withDefault(30),
-  ),
   force: Flag.Boolean("force").pipe(
     Flag.withDescription("Also stop a running turn, like Force stop in the app."),
     Flag.withDefault(false),
@@ -1335,10 +1327,9 @@ const threadReleaseCommand = Command.make("release", {
             "t3_thread_release",
             {
               threadId,
-              timeoutSeconds: flags.timeout,
               ...(flags.force ? { force: true } : {}),
             },
-            ThreadReleaseResult,
+            OrchestratorMcpThreadReleaseResult,
           );
           if (released.outcome === "releasing") {
             return yield* new ThreadUsageError({

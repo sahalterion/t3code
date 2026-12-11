@@ -720,11 +720,6 @@ export const OrchestratorMcpThreadReleaseInput = Schema.Struct({
   force: Schema.optional(
     Schema.Boolean.annotate({ description: "Also stop a running turn, like Force stop." }),
   ),
-  timeoutSeconds: Schema.optional(
-    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 })).annotate({
-      description: "How long to wait for the provider process to exit. Defaults to 30.",
-    }),
-  ),
 });
 export type OrchestratorMcpThreadReleaseInput = typeof OrchestratorMcpThreadReleaseInput.Type;
 

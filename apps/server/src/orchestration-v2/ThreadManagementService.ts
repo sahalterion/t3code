@@ -570,13 +570,12 @@ export interface ThreadManagementServiceShape {
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
   /**
    * Ends the thread's provider sessions as the idle release does, and returns once their
-   * processes have exited or `timeoutMs` has passed (`releasing`). Refuses a thread with a turn
+   * processes have exited or the release wait has passed (`releasing`). Refuses a thread with a turn
    * running unless `force`, which is Force stop.
    */
   readonly releaseThread: (input: {
     readonly threadId: ThreadId;
     readonly force?: boolean;
-    readonly timeoutMs?: number;
   }) => Effect.Effect<
     {
       readonly outcome: "nothing_held" | OrchestrationV2ForceStopThreadResult["outcome"];
@@ -1894,7 +1893,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.forkIn(layerScope));
       const released = yield* Fiber.join(fiber).pipe(
-        Effect.timeoutOption(Duration.millis(input.timeoutMs ?? RELEASE_WAIT_MS)),
+        Effect.timeoutOption(Duration.millis(RELEASE_WAIT_MS)),
       );
       if (Option.isNone(released)) {
         releasing = true;
