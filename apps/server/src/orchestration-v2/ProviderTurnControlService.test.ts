@@ -146,6 +146,7 @@ function layerProjectionStore(
       readShellSnapshot: () => Effect.die("unused readShellSnapshot"),
       getThreadShell: () => Effect.die("unused getThreadShell"),
       hasProviderThread: () => Effect.die("unused hasProviderThread"),
+      findNativeThreadOwner: () => Effect.die("unused findNativeThreadOwner"),
       getForkSourceRunIds: () => Effect.die("unused getForkSourceRunIds"),
       getThreadTitles: () => Effect.die("unused getThreadTitles"),
       getThreadLinkMetadata: () => Effect.die("unused getThreadLinkMetadata"),
