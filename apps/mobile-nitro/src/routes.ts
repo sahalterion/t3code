@@ -62,6 +62,12 @@ export type DetailRoutes = AddProjectRoutes & {
   NewChatRepositories: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
+  /** apps/mobile's NewTaskContinueSession: a project's Claude Code and Codex sessions. */
+  NewChatContinueSession: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly projectTitle: string;
+  };
   Thread: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;

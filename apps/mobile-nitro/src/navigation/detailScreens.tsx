@@ -16,6 +16,7 @@ import { IssueScreen } from "../features/issues/IssueScreen.tsx";
 import { NewChatBranchScreen } from "../features/newChat/NewChatBranchScreen.tsx";
 import { NewChatEnvironmentScreen } from "../features/newChat/NewChatEnvironmentScreen.tsx";
 import { NewChatProjectScreen } from "../features/newChat/NewChatProjectScreen.tsx";
+import { ContinueSessionScreen } from "../features/newChat/ContinueSessionScreen.tsx";
 import { NewChatRepositoriesScreen } from "../features/newChat/NewChatRepositoriesScreen.tsx";
 import { NewChatScreen } from "../features/newChat/NewChatScreen.tsx";
 import { ThreadWorkspaceFolderScreen } from "../features/projects/AddProjectScreens.tsx";
@@ -88,6 +89,11 @@ export function detailScreens(m: MessageResolver) {
         name="NewChatProject"
         component={NewChatProjectScreen}
         options={{ title: m(msg("Choose project")) }}
+      />
+      <DetailStack.Screen
+        name="NewChatContinueSession"
+        component={ContinueSessionScreen}
+        options={{ title: m(msg("Continue a session")) }}
       />
       <DetailStack.Screen
         name="NewChatEnvironment"
