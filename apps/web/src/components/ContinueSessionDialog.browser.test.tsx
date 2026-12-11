@@ -16,9 +16,9 @@ const state = vi.hoisted(() => ({
 
 vi.mock(import("../state/agentSessions"), async (original) => ({
   ...(await original()),
-  agentSessionList: (() => state.sessions) as never,
-  agentSessionImportOne: {
-    permissionAtom: () => Atom.make(true),
+  agentSessionsEnvironment: {
+    list: (() => state.sessions) as never,
+    importOne: { permissionAtom: () => Atom.make(true) } as never,
   } as never,
 }));
 vi.mock(import("../state/use-atom-command"), async (original) => ({

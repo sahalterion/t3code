@@ -7,7 +7,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import { useState } from "react";
 
-import { agentSessionImportOne, agentSessionList } from "../state/agentSessions";
+import { agentSessionsEnvironment } from "../state/agentSessions";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../state/query";
 import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -35,14 +35,16 @@ export function ContinueSessionDialog({ projectRef }: { readonly projectRef: Sco
   const [importingId, setImportingId] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const list = useEnvironmentQuery(
-    agentSessionList({
+    agentSessionsEnvironment.list({
       environmentId: projectRef.environmentId,
       input: { projectId: projectRef.projectId },
     }),
     resolve,
   );
-  const importOne = useAtomCommand(agentSessionImportOne, { reportFailure: false });
-  const canImport = useAtomValue(agentSessionImportOne.permissionAtom(projectRef.environmentId));
+  const importOne = useAtomCommand(agentSessionsEnvironment.importOne, { reportFailure: false });
+  const canImport = useAtomValue(
+    agentSessionsEnvironment.importOne.permissionAtom(projectRef.environmentId),
+  );
   const sessions = filterAgentSessions(list.data?.sessions ?? [], query);
 
   const openThread = (threadId: NonNullable<AgentSessionListItem["threadId"]>) => {

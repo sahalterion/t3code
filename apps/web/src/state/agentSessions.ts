@@ -19,6 +19,4 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   tag: WS_METHODS.agentSessionsImport,
 });
 
-const picker = createAgentSessionPickerAtoms(connectionAtomRuntime);
-export const agentSessionList = picker.list;
-export const agentSessionImportOne = picker.importOne;
+export const agentSessionsEnvironment = createAgentSessionPickerAtoms(connectionAtomRuntime);

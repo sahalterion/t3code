@@ -47,7 +47,7 @@ Conversation import is best-effort:
 
 ## Continue a terminal session
 
-To pick up one Claude Code or Codex session of any age, choose **Continue a session** on the new-thread screen, in a project's menu in the sidebar, or in the command palette. Sessions that ran in the project folder or one of its linked worktrees are listed newest first. **Continue** brings a session into a thread; **Open** appears for one that is already a thread. From a terminal, `t3 thread import <session-id>` does the same.
+To pick up one Claude Code or Codex session of any age, choose **Continue a session** on the new-thread screen, in a project's menu in the sidebar, or in the command palette; the mobile app has it on its new-thread screen. Sessions that ran in the project folder or one of its linked worktrees are listed newest first. **Continue** brings a session into a thread; **Open** appears for one that is already a thread. From a terminal, `t3 thread import <session-id>` does the same.
 
 Only one program should write to a session at a time:
 
