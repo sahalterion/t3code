@@ -4076,13 +4076,11 @@ export const layerWsRpc = (
             .listAgentSessions(input.projectId)
             .pipe(Effect.map((sessions) => ({ sessions }))),
         [WS_METHODS.agentSessionsImportOne]: (input) =>
-          agentSessionImporter
-            .importAgentSession({
-              projectId: input.projectId,
-              sessionId: input.providerSessionId,
-              providerInstanceId: input.providerInstanceId,
-            })
-            .pipe(Effect.map(({ threadId }) => ({ threadId }))),
+          agentSessionImporter.importAgentSession({
+            projectId: input.projectId,
+            sessionId: input.providerSessionId,
+            providerInstanceId: input.providerInstanceId,
+          }),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {

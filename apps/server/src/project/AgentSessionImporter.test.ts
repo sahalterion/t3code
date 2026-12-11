@@ -1039,10 +1039,8 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
 describe("import by session id without a project", () => {
   const sessionId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
   const located = (cwd: string, projectRoot: string) => ({
-    provider: "claudeAgent" as const,
     providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
     cwd,
-    filePath: `/claude/${sessionId}.jsonl`,
     projectRoot,
     runningProcessId: null,
   });
@@ -1155,10 +1153,8 @@ describe("import by session id without a project", () => {
 describe("project session list and single import", () => {
   const claudeId = "020e7f00-dce6-406b-8ec6-ed90498945d6";
   const location = {
-    provider: "claudeAgent" as const,
     providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
     cwd: "/workspace/project",
-    filePath: `/claude/${claudeId}.jsonl`,
     projectRoot: "/workspace/project",
     runningProcessId: null,
   };
@@ -1225,6 +1221,8 @@ describe("project session list and single import", () => {
         }),
       );
       expect(wrong._tag).toBe("AgentSessionNotImportedError");
+      // The refusal happens before the import, so no thread is left behind.
+      expect((yield* importer.listAgentSessions(projectId)).map((s) => s.threadId)).toEqual([null]);
       const result = yield* importer.importAgentSession({
         sessionId: claudeId,
         projectId,

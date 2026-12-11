@@ -596,6 +596,17 @@ const make = Effect.gen(function* () {
         pid: location.value.runningProcessId,
       });
     }
+    // Checked before importing so a mismatch writes no thread.
+    if (
+      input.providerInstanceId !== undefined &&
+      Option.isSome(location) &&
+      location.value.providerInstanceId !== input.providerInstanceId
+    ) {
+      return yield* new AgentSessionNotImportedError({
+        sessionId: input.sessionId,
+        reason: `was not found for provider instance '${input.providerInstanceId}'`,
+      });
+    }
     const projectId = input.projectId ?? (yield* findSessionProject(input.sessionId, location));
     const { threadIds } = yield* importThreads({ projectId }, input.sessionId);
     const threadId = threadIds[0];
@@ -608,15 +619,6 @@ const make = Effect.gen(function* () {
         sessionId: input.sessionId,
         reason:
           "was not found in this project's Claude Code or Codex transcripts, could not be read, or already belongs to another thread",
-      });
-    }
-    if (
-      input.providerInstanceId !== undefined &&
-      threadId !== ThreadId.make(`import:${input.providerInstanceId}:${input.sessionId}`)
-    ) {
-      return yield* new AgentSessionNotImportedError({
-        sessionId: input.sessionId,
-        reason: `was not found for provider instance '${input.providerInstanceId}'`,
       });
     }
     return { threadId, projectId };

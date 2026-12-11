@@ -277,10 +277,8 @@ export type AgentSessionRecentThread =
 export interface AgentSessionLocation {
   /** A live Claude Code process that has this session open, e.g. a terminal `claude --resume`. */
   readonly runningProcessId: number | null;
-  readonly provider: AgentSessionSource;
   readonly providerInstanceId: ProviderInstanceId;
   readonly cwd: string;
-  readonly filePath: string;
   /** The main checkout when `cwd` is a linked worktree, otherwise `cwd`. */
   readonly projectRoot: string;
 }
@@ -2639,10 +2637,8 @@ export const make = Effect.gen(function* () {
     }
     return Option.some({
       runningProcessId,
-      provider: found.candidate.source,
       providerInstanceId: found.candidate.providerInstanceId,
       cwd,
-      filePath: found.transcript.filePath,
       projectRoot: project?.path ?? cwd,
     });
   });
